@@ -1,15 +1,21 @@
 package org.schabi.newpipe.fragments.detail;
 
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import android.content.SharedPreferences;
+import android.os.Handler;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.preference.PreferenceManager;
@@ -21,8 +27,12 @@ import org.schabi.newpipe.error.ErrorPanelHelper;
 import org.schabi.newpipe.fragments.BaseStateFragment;
 import org.schabi.newpipe.util.ExtractorHelper;
 import org.schabi.newpipe.util.NavigationHelper;
+import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.extractor.stream.StreamType;
+import org.schabi.newpipe.player.Player;
+import org.schabi.newpipe.player.PlayerType;
+import org.schabi.newpipe.player.helper.PlayerHolder;
 import org.schabi.newpipe.player.playqueue.OfflinePlayQueue;
 
 import java.lang.reflect.Field;
@@ -36,6 +46,62 @@ import io.reactivex.rxjava3.schedulers.Schedulers;
 
 /** Exercises the real restored-fragment worker while UI and extraction are boundaries. */
 public class OfflineDetailRestorationTest {
+    @Test
+    public void passiveConnectionDoesNotReplaceANewSavedPopupWithAPausedMainPlayer()
+            throws Exception {
+        final PlayerHolder holder = mock(PlayerHolder.class);
+        final VideoDetailFragment fragment = savedDetail(holder);
+        final Player popup = mock(Player.class, RETURNS_DEEP_STUBS);
+        when(popup.popupPlayerSelected()).thenReturn(true);
+
+        fragment.onPlayerConnected(popup, false);
+
+        verifyNoInteractions(holder);
+    }
+
+    @Test
+    public void explicitSavedVideoSelectionStillOpensMainWhileAnotherPopupIsActive()
+            throws Exception {
+        final PlayerHolder holder = mock(PlayerHolder.class);
+        final VideoDetailFragment fragment = savedDetail(holder);
+        final Player popup = mock(Player.class, RETURNS_DEEP_STUBS);
+        when(popup.popupPlayerSelected()).thenReturn(true);
+        fragment.selectionPending = true;
+
+        fragment.onPlayerConnected(popup, false);
+
+        verify(holder).startService(false, fragment);
+    }
+
+    private static VideoDetailFragment savedDetail(final PlayerHolder holder) throws Exception {
+        final VideoDetailFragment fragment = mock(VideoDetailFragment.class, CALLS_REAL_METHODS);
+        set(VideoDetailFragment.class, fragment, "sleepTimerHandler", mock(Handler.class));
+        set(VideoDetailFragment.class, fragment, "playerHolder", holder);
+        set(VideoDetailFragment.class, fragment, "currentInfo", mock(StreamInfo.class));
+        fragment.playQueue = new OfflinePlayQueue(List.of(new StreamInfoItem(0,
+                "backtube-offline:popup", "Saved video", StreamType.VIDEO_STREAM)), 0);
+        fragment.setAutoPlay(false);
+        return fragment;
+    }
+
+    @Test
+    public void metadataBeforeConnectionAlsoPreservesAnActivePopup() throws Exception {
+        final PlayerHolder holder = mock(PlayerHolder.class);
+        final VideoDetailFragment fragment = savedDetail(holder);
+        when(holder.getType()).thenReturn(PlayerType.POPUP);
+
+        assertFalse(fragment.shouldOpenSavedVideoInMain());
+        fragment.selectionPending = true;
+        assertTrue(fragment.shouldOpenSavedVideoInMain());
+        fragment.selectionRequestSent = true;
+        assertFalse(fragment.shouldOpenSavedVideoInMain());
+
+        when(holder.getType()).thenReturn(null);
+        assertTrue(fragment.shouldOpenSavedVideoInMain());
+        when(holder.getType()).thenReturn(PlayerType.MAIN);
+        assertTrue(fragment.shouldOpenSavedVideoInMain());
+    }
+
     @Test
     public void restoredVideoQueueLoadsLocalMetadataInsteadOfRedirectingToAudio() throws Exception {
         final VideoDetailFragment fragment = mock(VideoDetailFragment.class, CALLS_REAL_METHODS);

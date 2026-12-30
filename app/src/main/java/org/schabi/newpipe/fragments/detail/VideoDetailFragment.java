@@ -298,7 +298,8 @@ public final class VideoDetailFragment
 
         final Optional<MainPlayerUi> playerUi = player.UIs().get(MainPlayerUi.class);
         if (!player.videoPlayerSelected() && !playAfterConnect) {
-            if (currentInfo != null && OfflineLibrary.isVideoQueue(playQueue)) {
+            if (currentInfo != null && OfflineLibrary.isVideoQueue(playQueue)
+                    && shouldOpenSavedVideoInMain()) {
                 openMainPlayer();
             }
             return;
@@ -966,12 +967,23 @@ public final class VideoDetailFragment
                             }
                         }
 
-                        if (savedVideo || isAutoplayEnabled() || forceFullscreen) {
+                        if (forceFullscreen || (savedVideo
+                                ? shouldOpenSavedVideoInMain() : isAutoplayEnabled())) {
                             openVideoPlayerAutoFullscreen();
                         }
                     }
                 }, throwable -> showError(new ErrorInfo(throwable, UserAction.REQUESTED_STREAM,
                         url == null ? "no url" : url, serviceId, url)));
+    }
+
+    // The collapsed detail can receive popup metadata before its service connection or
+    // local lookup finishes. Only a new detail selection should take over a running popup.
+    boolean shouldOpenSavedVideoInMain() {
+        if (selectionPending && !selectionRequestSent) {
+            return true;
+        }
+        return player == null ? playerHolder.getType() != PlayerType.POPUP
+                : !player.popupPlayerSelected();
     }
 
     private void redirectSavedDetails() {

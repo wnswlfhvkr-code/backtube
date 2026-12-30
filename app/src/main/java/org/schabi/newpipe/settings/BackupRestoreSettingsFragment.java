@@ -203,7 +203,7 @@ public class BackupRestoreSettingsFragment extends BasePreferenceFragment {
         cancelImportValidation();
         final long generation = importValidationGeneration;
         importValidationDialog = new androidx.appcompat.app.AlertDialog.Builder(requireContext())
-                .setTitle(R.string.import_data)
+                .setTitle(R.string.import_data_title)
                 .setView(new ProgressBar(requireContext()))
                 .setNegativeButton(R.string.cancel, (dialog, which) -> cancelImportValidation())
                 .setOnCancelListener(dialog -> cancelImportValidation())
