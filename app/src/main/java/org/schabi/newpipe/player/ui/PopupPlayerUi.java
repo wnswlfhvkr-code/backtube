@@ -27,6 +27,7 @@ import android.view.animation.AnticipateInterpolator;
 import android.widget.LinearLayout;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.core.math.MathUtils;
 
@@ -36,11 +37,14 @@ import com.google.android.exoplayer2.ui.SubtitleView;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.databinding.PlayerBinding;
 import org.schabi.newpipe.databinding.PlayerPopupCloseOverlayBinding;
+import org.schabi.newpipe.extractor.stream.StreamInfo;
+import org.schabi.newpipe.offline.OfflineStore;
 import org.schabi.newpipe.player.Player;
 import org.schabi.newpipe.player.gesture.BasePlayerGestureListener;
 import org.schabi.newpipe.player.gesture.PopupPlayerGestureListener;
 import org.schabi.newpipe.player.helper.PlayerHelper;
 import org.schabi.newpipe.util.DeviceUtils;
+import org.schabi.newpipe.util.StreamTypeUtil;
 
 public final class PopupPlayerUi extends VideoPlayerUi {
     private static final String TAG = PopupPlayerUi.class.getSimpleName();
@@ -170,12 +174,15 @@ public final class PopupPlayerUi extends VideoPlayerUi {
         binding.segmentsButton.setVisibility(View.GONE);
         binding.moreOptionsButton.setVisibility(View.GONE);
         binding.topControls.setOrientation(LinearLayout.HORIZONTAL);
+        // The two rows share one line here. A full-width second row leaves no scroll viewport.
+        binding.secondaryControls.getLayoutParams().width = WRAP_CONTENT;
         binding.primaryControls.getLayoutParams().width = WRAP_CONTENT;
         final LinearLayout.LayoutParams scrollParams =
                 (LinearLayout.LayoutParams) binding.primaryControlsScroll.getLayoutParams();
         scrollParams.width = 0;
         scrollParams.weight = 1;
         binding.primaryControlsScroll.setLayoutParams(scrollParams);
+        binding.primaryControlsScroll.scrollTo(0, 0);
         binding.secondaryControls.setAlpha(1.0f);
         binding.secondaryControls.setVisibility(View.VISIBLE);
         binding.secondaryControls.setTranslationY(0);
@@ -184,6 +191,9 @@ public final class PopupPlayerUi extends VideoPlayerUi {
         binding.openInBrowser.setVisibility(View.GONE);
         binding.switchMute.setVisibility(View.GONE);
         binding.playerCloseButton.setVisibility(View.GONE);
+        // At minimum size the play button's touch bounds overlap the seek bar and speed menu.
+        // Raise their common parent above the transport row. Its empty middle passes taps through.
+        binding.playbackWindowRoot.bringToFront();
         binding.topControls.bringToFront();
         binding.topControls.setClickable(false);
         binding.topControls.setFocusable(false);
@@ -211,8 +221,41 @@ public final class PopupPlayerUi extends VideoPlayerUi {
 
     @Override
     public void destroy() {
+        updateAudioCover(null, null);
         super.destroy();
         removePopupFromView();
+    }
+
+    @Override
+    public void onMetadataChanged(@NonNull final StreamInfo info) {
+        super.onMetadataChanged(info);
+        updateAudioCover(info, player.getThumbnail());
+    }
+
+    @Override
+    public void onThumbnailLoaded(@Nullable final Bitmap bitmap) {
+        super.onThumbnailLoaded(bitmap);
+        updateAudioCover(player.getCurrentStreamInfo().orElse(null), bitmap);
+    }
+
+    private void updateAudioCover(@Nullable final StreamInfo info, @Nullable final Bitmap art) {
+        // An audio file without artwork has no surface to show when the controls fade out.
+        if (art == null && info != null && OfflineStore.isLocalUrl(info.getUrl())
+                && StreamTypeUtil.isAudio(info.getStreamType())) {
+            binding.popupAudioTitle.setText(info.getName());
+            binding.popupAudioTitle.setVisibility(isControlsVisible() ? View.INVISIBLE
+                    : View.VISIBLE);
+            binding.popupAudioCover.setVisibility(View.VISIBLE);
+        } else {
+            binding.popupAudioCover.setVisibility(View.GONE);
+            binding.popupAudioTitle.setText(null);
+        }
+    }
+
+    @Override
+    public void showHideShadow(final boolean show, final long duration) {
+        super.showHideShadow(show, duration);
+        binding.popupAudioTitle.setVisibility(show ? View.INVISIBLE : View.VISIBLE);
     }
     //endregion
 
@@ -225,18 +268,17 @@ public final class PopupPlayerUi extends VideoPlayerUi {
     @Override
     public void onBroadcastReceived(final Intent intent) {
         super.onBroadcastReceived(intent);
-        if (Intent.ACTION_CONFIGURATION_CHANGED.equals(intent.getAction())) {
+        final String action = intent.getAction();
+        if (Intent.ACTION_CONFIGURATION_CHANGED.equals(action) && popupLayoutParams != null) {
             updateScreenSize();
             changePopupSize(popupLayoutParams.width);
-            checkPopupPositionBounds();
-        } else if (player.isPlaying() || player.isLoading()) {
-            if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
-                // Use only audio source when screen turns off while popup player is playing
-                player.useVideoAndSubtitles(false);
-            } else if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
-                // Restore video source when screen turns on and user was watching video in popup
-                player.useVideoAndSubtitles(true);
-            }
+        } else if (Intent.ACTION_SCREEN_OFF.equals(action)
+                && (player.isPlaying() || player.isLoading()) && !player.isAudioOnly()) {
+            player.useVideoAndSubtitles(false);
+        } else if (Intent.ACTION_SCREEN_ON.equals(action)
+                && player.isAudioOnly() && !player.isListeningMode()) {
+            // The user may have paused the popup while the screen was off.
+            player.useVideoAndSubtitles(true);
         }
     }
     //endregion
@@ -247,14 +289,7 @@ public final class PopupPlayerUi extends VideoPlayerUi {
     //////////////////////////////////////////////////////////////////////////*/
     //region Popup position and size
 
-    /**
-     * Check if {@link #popupLayoutParams}' position is within a arbitrary boundary
-     * that goes from (0, 0) to (screenWidth, screenHeight).
-     * <p>
-     * If it's out of these boundaries, {@link #popupLayoutParams}' position is changed
-     * and {@code true} is returned to represent this change.
-     * </p>
-     */
+    /** Keep the entire popup inside the current display bounds. */
     public void checkPopupPositionBounds() {
         if (DEBUG) {
             Log.d(TAG, "checkPopupPositionBounds() called with: "
@@ -265,10 +300,17 @@ public final class PopupPlayerUi extends VideoPlayerUi {
             return;
         }
 
-        popupLayoutParams.x = MathUtils.clamp(popupLayoutParams.x, 0, screenWidth
-                - popupLayoutParams.width);
-        popupLayoutParams.y = MathUtils.clamp(popupLayoutParams.y, 0, screenHeight
-                - popupLayoutParams.height);
+        popupLayoutParams.x = MathUtils.clamp(popupLayoutParams.x, 0,
+                Math.max(0, screenWidth - popupLayoutParams.width));
+        popupLayoutParams.y = MathUtils.clamp(popupLayoutParams.y, 0,
+                Math.max(0, screenHeight - popupLayoutParams.height));
+    }
+
+    private int fitPopupWidth(final int width) {
+        final int minimum = (int) context.getResources().getDimension(R.dimen.popup_minimum_width);
+        final int maximum = Math.min(screenWidth,
+                (int) (screenHeight * PlayerHelper.DEFAULT_VIDEO_ASPECT_RATIO));
+        return Math.min(maximum, Math.max(minimum, width));
     }
 
     public void updateScreenSize() {
@@ -306,16 +348,19 @@ public final class PopupPlayerUi extends VideoPlayerUi {
             return;
         }
 
-        final float minimumWidth = context.getResources().getDimension(R.dimen.popup_minimum_width);
-        final int actualWidth = MathUtils.clamp(width, (int) minimumWidth, screenWidth);
+        final int actualWidth = fitPopupWidth(width);
         final int actualHeight = (int) getMinimumVideoHeight(actualWidth);
         if (DEBUG) {
             Log.d(TAG, "updatePopupSize() updated values:"
                     + "  width = [" + actualWidth + "], height = [" + actualHeight + "]");
         }
 
+        // Center on the size the window can actually take, even at the pinch limits.
+        popupLayoutParams.x += popupLayoutParams.width / 2 - actualWidth / 2;
+        popupLayoutParams.y += popupLayoutParams.height / 2 - actualHeight / 2;
         popupLayoutParams.width = actualWidth;
         popupLayoutParams.height = actualHeight;
+        checkPopupPositionBounds();
         binding.surfaceView.setHeights(popupLayoutParams.height, popupLayoutParams.height);
         windowManager.updateViewLayout(binding.getRoot(), popupLayoutParams);
     }
@@ -499,21 +544,22 @@ public final class PopupPlayerUi extends VideoPlayerUi {
         final boolean popupRememberSizeAndPos = prefs.getBoolean(
                 context.getString(R.string.popup_remember_size_pos_key), true);
         final float defaultSize = context.getResources().getDimension(R.dimen.popup_default_width);
-        final float popupWidth = popupRememberSizeAndPos
+        final float requestedWidth = popupRememberSizeAndPos
                 ? prefs.getFloat(context.getString(R.string.popup_saved_width_key), defaultSize)
                 : defaultSize;
-        final float popupHeight = getMinimumVideoHeight(popupWidth);
+        final int popupWidth = fitPopupWidth((int) requestedWidth);
+        final int popupHeight = (int) getMinimumVideoHeight(popupWidth);
 
         final WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                (int) popupWidth, (int) popupHeight,
+                popupWidth, popupHeight,
                 popupLayoutParamType(),
                 IDLE_WINDOW_FLAGS,
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.LEFT | Gravity.TOP;
         params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
 
-        final int centerX = (int) (screenWidth / 2f - popupWidth / 2f);
-        final int centerY = (int) (screenHeight / 2f - popupHeight / 2f);
+        final int centerX = (screenWidth - popupWidth) / 2;
+        final int centerY = (screenHeight - popupHeight) / 2;
         params.x = popupRememberSizeAndPos
                 ? prefs.getInt(context.getString(R.string.popup_saved_x_key), centerX) : centerX;
         params.y = popupRememberSizeAndPos

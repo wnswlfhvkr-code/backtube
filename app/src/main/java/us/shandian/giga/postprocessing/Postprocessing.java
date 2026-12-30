@@ -207,7 +207,7 @@ public abstract class Postprocessing implements Serializable {
             mission.errObject = new RuntimeException("post-processing algorithm returned " + result);
         }
 
-        if (result != OK_RESULT && worksOnSameFile) mission.storage.delete();
+        if (result != OK_RESULT && worksOnSameFile) mission.storage.discardIncompleteFile();
 
         this.mission = null;
     }

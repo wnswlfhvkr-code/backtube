@@ -813,8 +813,6 @@
     <string name="channel_tab_likes">Gillar</string>
     <string name="migration_info_6_7_title">SoundCloud Topp 50-sida borttagen</string>
     <string name="migration_info_6_7_message">SoundCloud har lagt ner de ursprungliga topp 50-listorna. Motsvarande flik har tagits bort från din startsida.</string>
-    <string name="migration_info_7_8_title">YouTubes kombinerade trender har tagits bort</string>
-    <string name="migration_info_7_8_message">YouTube har upphört med den kombinerade trendsidan från och med den 21 juli 2025. NewPipe ersatte standardtrendsidan med trendiga livestreams.\n\nDu kan också välja olika trendsidor i \"Inställningar &gt; Innehåll &gt; Innehåll på huvudsidan\".</string>
     <string name="trending_gaming">Speltrender</string>
     <string name="trending_podcasts">Trendiga poddar</string>
     <string name="trending_movies">Populära filmer och serier</string>

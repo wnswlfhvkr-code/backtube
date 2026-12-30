@@ -143,6 +143,7 @@
     <string name="unsupported_url_dialog_message">Could not recognize the URL. Open with another app?</string>
     <string name="default_content_country_title">Default content country</string>
     <string name="content_language_title">Default content language</string>
+    <string name="temporary_double_speed">2× speed</string>
     <string name="peertube_instance_url_title">PeerTube instances</string>
     <string name="peertube_instance_url_summary">Select your favorite PeerTube instances</string>
     <string name="peertube_instance_url_help">Find the instances you like on %s</string>
@@ -583,7 +584,7 @@
     <!-- Updates Settings -->
     <string name="updates_setting_title">Updates</string>
     <string name="updates_setting_description">Show a notification to prompt app update when a new version is available</string>
-    <string name="check_for_updates">Check for updates</string>
+    <string name="check_for_updates">Check GitHub for updates</string>
     <string name="auto_update_check_description">NewPipe can automatically check for new versions from time to time and notify you once they are available.\nDo you want to enable this?</string>
     <string name="manual_update_title" translatable="false">@string/check_for_updates</string>
     <string name="manual_update_description">Manually check for new versions</string>
@@ -761,7 +762,7 @@
     <string name="video_detail_by">By %s</string>
     <string name="playlist_page_summary">Playlist page</string>
     <string name="show_thumbnail_title">Show thumbnail</string>
-    <string name="show_thumbnail_summary">Use thumbnail for both lock screen background and notifications</string>
+    <string name="show_thumbnail_summary">Show artwork on the lock screen, in notifications and on the playback widget</string>
     <string name="recent">Recent</string>
     <string name="chapters">Chapters</string>
     <string name="no_app_to_open_intent">No app on your device can open this</string>
@@ -887,8 +888,6 @@
     <string name="import_settings_vulnerable_format">The settings in the export being imported use a vulnerable format that was deprecated since NewPipe 0.27.0. Make sure the export being imported is from a trusted source, and prefer using only exports obtained from NewPipe 0.27.0 or newer in the future. Support for importing settings in this vulnerable format will soon be removed completely, and then old versions of NewPipe will not be able to import settings of exports from new versions anymore.</string>
     <string name="migration_info_6_7_title">SoundCloud Top 50 page removed</string>
     <string name="migration_info_6_7_message">SoundCloud has discontinued the original Top 50 charts. The corresponding tab has been removed from your main page.</string>
-    <string name="migration_info_7_8_title">YouTube combined trending removed</string>
-    <string name="migration_info_7_8_message">YouTube has discontinued the combined trending page as of 21st July 2025. NewPipe replaced the default trending page with the trending livestreams.\n\nYou can also select different trending pages in \"Settings > Content > Content of main page\".</string>
     <string name="trending_gaming">Gaming trends</string>
     <string name="trending_podcasts">Trending podcasts</string>
     <string name="trending_movies">Trending movies and shows</string>
@@ -907,5 +906,5 @@
     <string name="api23_requirement_dialog_blogpost">Blogpost</string>
     <string name="playback_recovery_failed">Playback unavailable. Press play to retry.</string>
     <string name="playlist_duration_unknown">%1$s (some durations unknown)</string>
-    <string name="youtube_trending_unavailable">YouTube retired the general Trending page. Use search or choose a category chart from the menu, such as trending music or gaming.</string>
+    <string name="youtube_trending_unavailable">YouTube retired the general Trending page. Open Popular videos for the music, film and gaming charts for South Korea.</string>
 </resources>

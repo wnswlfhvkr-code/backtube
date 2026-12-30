@@ -831,8 +831,6 @@
     <string name="trending_music">Trending muziek</string>
     <string name="migration_info_6_7_title">‘SoundCloud Top 50’-pagina verwĳderd</string>
     <string name="migration_info_6_7_message">SoundCloud heeft de originele Top 50-hitlĳsten stopgezet. Het bĳbehorende tabblad is van uw hoofdpagina verwĳderd.</string>
-    <string name="migration_info_7_8_title">YouTube gecombineerde trending verwĳderd</string>
-    <string name="migration_info_7_8_message">YouTube heeft de gecombineerde trending­pagina per 21 juli 2025 stopgezet. NewPipe heeft de standaard­trendingpagina vervangen door de trending livestreams.\n\nU kunt ook andere trending­pagina\'s selecteren via \'Instellingen &gt; Inhoud &gt; Inhoud van de hoofdpagina\'.</string>
     <string name="short_thousand">%s dznd.</string>
     <string name="short_million">%s mln.</string>
     <string name="short_billion">%s mld.</string>

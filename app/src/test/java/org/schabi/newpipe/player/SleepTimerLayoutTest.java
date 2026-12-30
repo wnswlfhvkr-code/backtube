@@ -20,6 +20,21 @@ public class SleepTimerLayoutTest {
     private static final String[] LAYOUTS = {"layout", "layout-large-land"};
 
     @Test
+    public void queueTimerAndAutoQueueDividerAreBoundInBothOrientations() throws Exception {
+        for (final String layout : new String[]{"layout", "layout-land"}) {
+            final Document document = read(layout + "/activity_player_queue_control.xml");
+            final Element timer = find(document, "control_sleep_timer");
+            final Element toggle = find(document, "control_auto_queue");
+            final Element divider = find(document, "auto_queue_divider");
+            assertNotNull(layout, timer);
+            assertNotNull(layout, toggle);
+            assertNotNull(layout + " must bind the auto queue divider", divider);
+            assertEquals(timer.getParentNode(), toggle.getParentNode());
+            assertEquals(timer.getParentNode(), divider.getParentNode());
+        }
+    }
+
+    @Test
     public void detailTimerReplacesRedundantBackgroundActionInBothLayouts() throws Exception {
         for (final String layout : LAYOUTS) {
             final Document document = read(layout + "/fragment_video_detail.xml");
@@ -40,21 +55,48 @@ public class SleepTimerLayoutTest {
     }
 
     @Test
-    public void narrowScreensCanScrollActionsWithoutShrinkingTouchTargets() throws Exception {
+    public void allPrimaryActionsUseTheFullAvailableWidthAndCanWrapTheirLabels() throws Exception {
         for (final String layout : LAYOUTS) {
             final Document document = read(layout + "/fragment_video_detail.xml");
             final Element panel = find(document, "detail_control_panel");
-            final Element viewport = (Element) panel.getParentNode();
-            assertEquals("HorizontalScrollView", viewport.getTagName());
-            assertEquals("true", viewport.getAttributeNS(ANDROID, "fillViewport"));
-            assertEquals("wrap_content", panel.getAttributeNS(ANDROID, "layout_width"));
-            final Element timer = find(document, "detail_controls_sleep_timer");
-            assertNotNull(timer);
-            assertEquals("@dimen/detail_control_width",
-                    timer.getAttributeNS(ANDROID, "layout_width"));
-            assertEquals("wrap_content", timer.getAttributeNS(ANDROID, "layout_height"));
-            assertEquals("@dimen/detail_control_height",
-                    timer.getAttributeNS(ANDROID, "minHeight"));
+            assertEquals("LinearLayout", panel.getTagName());
+            assertEquals("horizontal", panel.getAttributeNS(ANDROID, "orientation"));
+            assertEquals("false", panel.getAttributeNS(ANDROID, "baselineAligned"));
+            assertEquals("match_parent", panel.getAttributeNS(ANDROID, "layout_width"));
+            assertEquals("wrap_content", panel.getAttributeNS(ANDROID, "layout_height"));
+            assertTrue(!(panel.getParentNode() instanceof Element)
+                    || !((Element) panel.getParentNode()).getTagName()
+                    .equals("HorizontalScrollView"));
+            for (final String action : new String[]{"playlist_append", "sleep_timer", "popup",
+                    "download", "offline_save"}) {
+                final Element button = find(document, "detail_controls_" + action);
+                assertNotNull(layout + " is missing " + action, button);
+                assertEquals(panel, button.getParentNode());
+                assertEquals("0dp", button.getAttributeNS(ANDROID, "layout_width"));
+                assertEquals("1", button.getAttributeNS(ANDROID, "layout_weight"));
+                assertEquals("wrap_content", button.getAttributeNS(ANDROID, "layout_height"));
+                assertEquals("@dimen/detail_control_height",
+                        button.getAttributeNS(ANDROID, "minHeight"));
+                assertEquals("", button.getAttributeNS(ANDROID, "ellipsize"));
+                assertEquals("", button.getAttributeNS(ANDROID, "maxLines"));
+            }
+        }
+    }
+
+    @Test
+    public void secondaryActionsKeepTheirMinimumTouchTargets() throws Exception {
+        for (final String layout : LAYOUTS) {
+            final Document document = read(layout + "/fragment_video_detail.xml");
+            for (final String name : new String[]{"share", "open_in_browser", "play_with_kodi"}) {
+                final Element action = find(document, "detail_controls_" + name);
+                assertNotNull(name, action);
+                assertEquals(name, "@dimen/detail_control_width",
+                        action.getAttributeNS(ANDROID, "layout_width"));
+                assertEquals(name + " must fit wrapped text", "wrap_content",
+                        action.getAttributeNS(ANDROID, "layout_height"));
+                assertEquals(name, "@dimen/detail_control_height",
+                        action.getAttributeNS(ANDROID, "minHeight"));
+            }
         }
         final Document dimensions = read("values/dimens.xml");
         final NodeList values = dimensions.getElementsByTagName("dimen");

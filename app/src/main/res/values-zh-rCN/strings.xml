@@ -813,8 +813,6 @@
     <string name="search_with_service_name_and_filter">搜索 %1$s （%2$s）</string>
     <string name="migration_info_6_7_title">移除了 SoundCloud Top 50 页面</string>
     <string name="migration_info_6_7_message">SoundCloud 已停止发布原创 Top 50 榜单。相应的标签页已从你的主页移除。</string>
-    <string name="migration_info_7_8_title">移除了 Youtube 合并的“时下流行”标签页</string>
-    <string name="migration_info_7_8_message">自 2025.7.21 起， Youtube 下线了合并的“时下流行”标签页。Newpipe 用“时下流行”的直播替代了默认的“时下流行”页。\n\n你也可以在 “设置 &gt; 内容&gt; 主页内容”中选择不同的“时下流行”页。</string>
     <string name="trending_gaming">“时下流行”的游戏视频</string>
     <string name="trending_podcasts">“时下流行”的播客</string>
     <string name="trending_movies">“时下流行”的电影和娱乐节目</string>

@@ -64,9 +64,10 @@ public class LocalPlaylistBatch11Test {
 
         try (MockedStatic<ShareUtils> shares = mockStatic(ShareUtils.class)) {
             invoke(fragment, "sharePlaylist", PlayListShareMode.class, PlayListShareMode.JUST_URLS);
+            final String first = "https://example.invalid/watch?v=first";
+            snapshots.onNext(List.of(ExportPlaylistTestKt.newPlaylistStreamEntry(first)));
             snapshots.onNext(List.of());
-            snapshots.onNext(List.of());
-            shares.verify(() -> ShareUtils.shareText(context, "Mine", ""), times(1));
+            shares.verify(() -> ShareUtils.shareText(context, "Mine", first), times(1));
             assertFalse(snapshots.hasSubscribers());
         }
     }

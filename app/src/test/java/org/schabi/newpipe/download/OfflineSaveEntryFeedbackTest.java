@@ -26,6 +26,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import org.mockito.MockedStatic;
+import org.schabi.newpipe.offline.OfflineTestStorage;
 import org.schabi.newpipe.extractor.MediaFormat;
 import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
@@ -60,7 +61,7 @@ public class OfflineSaveEntryFeedbackTest {
         RxAndroidPlugins.setMainThreadSchedulerHandler(scheduler -> Schedulers.trampoline());
         context = mock(AppCompatActivity.class);
         when(context.getApplicationContext()).thenReturn(context);
-        when(context.getFilesDir()).thenReturn(temporary.getRoot());
+        OfflineTestStorage.attachTo(context, temporary.getRoot());
         library = OfflineLibrary.get(context);
         fragment = mock(VideoDetailFragment.class, CALLS_REAL_METHODS);
         OfflineDuplicateFeedbackTest.set(fragment, "activity", context);

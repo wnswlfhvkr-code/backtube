@@ -734,7 +734,6 @@
     <string name="import_settings_vulnerable_format">Postavke u izvozu koji se uvozi koriste ranjivi format koji je zastario od verzije NewPipe 0.27.0. Provjerite da izvoz koji se uvozi dolazi iz pouzdanog izvora i u budućnosti preferirajte korištenje samo izvoza dobivenih iz NewPipe 0.27.0 ili novije verzije. Podrška za uvoz postavki u ovom ranjivom formatu uskoro će biti potpuno uklonjena, a zatim stare verzije NewPipe-a više neće moći uvoziti postavke izvoza iz novih verzija.</string>
     <string name="migration_info_6_7_title">Stranica SoundCloud Top 50 uklonjena</string>
     <string name="migration_info_6_7_message">SoundCloud je ukinuo originalne Top 50 liste. Odgovarajuća kartica je uklonjena sa vaše glavne stranice.</string>
-    <string name="migration_info_7_8_title">Uklonjen je kombinovani prikaz trendova na YouTubeu</string>
     <string name="trending_gaming">Trendovi u igrama</string>
     <string name="trending_podcasts">Trendovi podcasti</string>
     <string name="trending_movies">Popularni filmovi i serije</string>
@@ -815,6 +814,5 @@
         <item quantity="few">%s odgovora</item>
         <item quantity="other">%s odgovora</item>
     </plurals>
-    <string name="migration_info_7_8_message">YouTube je ukinuo kombinovanu stranicu s trendovima od 21. jula 2025. NewPipe je zamijenio zadanu stranicu s trendovima s trendovima uživo prijenosa.\n\nTakođer možete odabrati različite stranice s trendovima u \"Postavke &gt; Sadržaj &gt; Sadržaj glavne stranice\".</string>
     <string name="unsupported_content_in_country">Ovaj sadržaj nije dostupan za trenutno odabranu zemlju sadržaja.\n\nPromijenite svoj odabir u \"Postavke &gt; Sadržaj &gt; Zadana zemlja sadržaja\".</string>
 </resources>

@@ -841,8 +841,6 @@
     <string name="channel_tab_likes">Páči sa</string>
     <string name="migration_info_6_7_title">SoundCloud Top 50 stránka odstránená</string>
     <string name="migration_info_6_7_message">SoundCloud prestal používať pôvodnú Top 50. Daná stránka bola odstránená z hlavnej stránky.</string>
-    <string name="migration_info_7_8_title">Odstránené kombinované trendy na YouTube</string>
-    <string name="migration_info_7_8_message">YouTube ukončil prevádzku kombinovanej stránky s trendmi k 21. júlu 2025. NewPipe nahradil predvolenú stránku s trendmi stránkou s trendovými živými prenosmi.\n\nV nastaveniach „Nastavenia &gt; Obsah &gt; Obsah hlavnej stránky“ môžete vybrať aj iné stránky s trendmi.</string>
     <string name="trending_gaming">Populárne hry</string>
     <string name="trending_podcasts">Populárne podcasty</string>
     <string name="trending_movies">Populárne filmy a seriály</string>

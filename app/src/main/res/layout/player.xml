@@ -2,6 +2,7 @@
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/playerVideoGestureSurface"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/black"
@@ -53,6 +54,31 @@
         tools:background="@android:color/white"
         tools:ignore="ContentDescription"
         tools:visibility="visible" />
+
+    <FrameLayout
+        android:id="@+id/popupAudioCover"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/offline_popup_audio_background"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/popupAudioTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:layout_marginStart="12dp"
+            android:layout_marginEnd="12dp"
+            android:drawablePadding="6dp"
+            android:drawableTint="@android:color/white"
+            android:drawableTop="@drawable/ic_music_note"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="2"
+            android:textColor="@android:color/white"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+    </FrameLayout>
 
     <View
         android:id="@+id/playbackControlsShadow"
@@ -468,7 +494,7 @@
 
             </LinearLayout>
 
-            <LinearLayout
+            <org.schabi.newpipe.views.PlaybackTimeBar
                 android:id="@+id/bottomControls"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -544,7 +570,7 @@
                     app:tint="@color/white"
                     tools:ignore="RtlHardcoded"
                     tools:visibility="visible" />
-            </LinearLayout>
+            </org.schabi.newpipe.views.PlaybackTimeBar>
         </RelativeLayout>
 
         <LinearLayout
@@ -803,6 +829,23 @@
         </RelativeLayout>
 
     </RelativeLayout>
+
+    <TextView
+        android:id="@+id/temporarySpeedIndicator"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentTop="true"
+        android:layout_centerHorizontal="true"
+        android:layout_marginTop="24dp"
+        android:background="@drawable/background_oval_black_transparent"
+        android:clickable="false"
+        android:focusable="false"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="8dp"
+        android:text="@string/temporary_double_speed"
+        android:textColor="@color/white"
+        android:textSize="16sp"
+        android:visibility="gone" />
 
     <View
         android:id="@+id/closingOverlay"

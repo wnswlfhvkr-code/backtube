@@ -23,7 +23,9 @@ import org.schabi.newpipe.error.UserAction;
 import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.extractor.stream.StreamType;
+import org.schabi.newpipe.offline.OfflineLibrary;
 import org.schabi.newpipe.offline.OfflineStore;
+import org.schabi.newpipe.offline.OfflineStreamList;
 import org.schabi.newpipe.player.helper.PlayerHolder;
 import org.schabi.newpipe.util.StreamTypeUtil;
 import org.schabi.newpipe.util.external_communication.KoreUtils;
@@ -61,8 +63,10 @@ public final class InfoItemDialog {
         titleView.setText(info.getName());
 
         final TextView detailsView = bannerView.findViewById(R.id.itemAdditionalDetails);
-        if (info.getUploaderName() != null) {
-            detailsView.setText(info.getUploaderName());
+        final String details = OfflineStore.isLocalUrl(info.getUrl())
+                ? OfflineStreamList.label(activity, info.getUrl()) : info.getUploaderName();
+        if (details != null) {
+            detailsView.setText(details);
             detailsView.setVisibility(View.VISIBLE);
         } else {
             detailsView.setVisibility(View.GONE);
@@ -272,7 +276,8 @@ public final class InfoItemDialog {
          */
         public Builder addStartHereEntries() {
             addEntry(StreamDialogDefaultEntry.START_HERE_ON_BACKGROUND);
-            if (!StreamTypeUtil.isAudio(infoItem.getStreamType())) {
+            if (OfflineStore.isLocalUrl(infoItem.getUrl())
+                    || !StreamTypeUtil.isAudio(infoItem.getStreamType())) {
                 addEntry(StreamDialogDefaultEntry.START_HERE_ON_POPUP);
             }
             return this;
@@ -312,6 +317,9 @@ public final class InfoItemDialog {
          * @return the current {@link Builder} instance
          */
         public Builder addDefaultBeginningEntries() {
+            if (OfflineLibrary.isUnavailable(infoItem.getUrl())) {
+                return this;
+            }
             addEnqueueEntriesIfNeeded();
             if (!isOnlineVideo()) {
                 addStartHereEntries();
@@ -324,6 +332,17 @@ public final class InfoItemDialog {
          * @return the current {@link Builder} instance
          */
         public Builder addDefaultEndEntries() {
+            if (OfflineStore.isLocalUrl(infoItem.getUrl())) {
+                if (!OfflineLibrary.isUnavailable(infoItem.getUrl())) {
+                    addEntry(StreamDialogDefaultEntry.APPEND_PLAYLIST);
+                    if (OfflineLibrary.externalUrl(infoItem.getUrl()).isPresent()) {
+                        addAllEntries(StreamDialogDefaultEntry.SHARE,
+                                StreamDialogDefaultEntry.OPEN_IN_BROWSER);
+                    }
+                    addMarkAsWatchedEntryIfNeeded();
+                }
+                return addEntry(StreamDialogDefaultEntry.OPEN_SAVED_LIST);
+            }
             if (isOnlineVideo()) {
                 addEntry(StreamDialogDefaultEntry.OFFLINE_SAVE);
             }

@@ -16,7 +16,6 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.SubMenu;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.ImageButton;
 import android.widget.SeekBar;
 import android.widget.Toast;
@@ -41,6 +40,8 @@ import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.fragments.OnScrollBelowItemsListener;
 import org.schabi.newpipe.local.dialog.PlaylistDialog;
+import org.schabi.newpipe.offline.OfflineLibrary;
+import org.schabi.newpipe.offline.OfflineStore;
 import org.schabi.newpipe.player.event.PlayerEventListener;
 import org.schabi.newpipe.player.gesture.SwipeUpToOpenListener;
 import org.schabi.newpipe.player.helper.PlaybackParameterDialog;
@@ -86,6 +87,8 @@ public final class PlayQueueActivity extends AppCompatActivity
     private boolean playbackOptionsUpdatesActive;
     private boolean updatingAutoQueueControl;
     private boolean openingPlaybackScreen;
+    private boolean offlineControls;
+    private PlayerType displayedPlayerType;
     private final Runnable playbackOptionsUpdater = new Runnable() {
         @Override
         public void run() {
@@ -131,8 +134,9 @@ public final class PlayQueueActivity extends AppCompatActivity
     @Override
     public boolean onCreateOptionsMenu(final Menu m) {
         this.menu = m;
-        getMenuInflater().inflate(R.menu.menu_play_queue, m);
+        // Give the popup action first choice of a toolbar slot on narrow screens.
         getMenuInflater().inflate(R.menu.menu_play_queue_bg, m);
+        getMenuInflater().inflate(R.menu.menu_play_queue, m);
         buildAudioTrackMenu();
         onMaybeMuteChanged();
         // to avoid null reference
@@ -145,17 +149,25 @@ public final class PlayQueueActivity extends AppCompatActivity
     // Allow to setup visibility of menuItems
     @Override
     public boolean onPrepareOptionsMenu(final Menu m) {
+        final boolean offline = player != null && player.isPlayingOffline();
         if (player != null) {
-            menu.findItem(R.id.action_switch_popup)
-                    .setVisible(!player.popupPlayerSelected());
-            menu.findItem(R.id.action_switch_background)
+            m.findItem(R.id.action_switch_main)
+                    .setVisible(canOpenMainPlayer(player.getPlayQueue()));
+            m.findItem(R.id.action_switch_popup)
+                    .setVisible(!player.popupPlayerSelected())
+                    .setShowAsAction(offline ? MenuItem.SHOW_AS_ACTION_IF_ROOM
+                            : MenuItem.SHOW_AS_ACTION_NEVER);
+            m.findItem(R.id.action_switch_background)
                     .setVisible(!player.audioPlayerSelected());
         }
         m.findItem(R.id.action_clear_recommendation_exclusions)
+                .setVisible(!offline)
                 .setEnabled(player != null && player.hasRecommendationExclusions());
-        m.findItem(R.id.action_data_saver).setChecked(DataSaver.isEnabled(this));
-        m.findItem(R.id.action_audio_quality).setTitle(getString(R.string.audio_quality_current,
-                getString(DataSaver.getQualityLabel(this))));
+        m.findItem(R.id.action_data_saver).setVisible(!offline)
+                .setChecked(DataSaver.isEnabled(this));
+        m.findItem(R.id.action_audio_quality).setVisible(!offline)
+                .setTitle(getString(R.string.audio_quality_current,
+                        getString(DataSaver.getQualityLabel(this))));
         return super.onPrepareOptionsMenu(m);
     }
 
@@ -373,13 +385,18 @@ public final class PlayQueueActivity extends AppCompatActivity
         queueControlBinding.artistName.setSelected(true);
     }
 
+    private static boolean canOpenMainPlayer(@Nullable final PlayQueue queue) {
+        return queue != null && queue.getItem() != null
+                && (!OfflineStore.isLocalUrl(queue.getItem().getUrl())
+                || OfflineLibrary.isVideoQueue(queue));
+    }
+
     private void openPlaybackScreen() {
         if (player == null || player.getPlayQueue() == null
                 || player.getPlayQueue().getItem() == null || openingPlaybackScreen) {
             return;
         }
-        openingPlaybackScreen = !org.schabi.newpipe.offline.OfflineStore.isLocalUrl(
-                player.getPlayQueue().getItem().getUrl());
+        openingPlaybackScreen = canOpenMainPlayer(player.getPlayQueue());
         player.setRecovery();
         NavigationHelper.playOnMainPlayer(this, player.getPlayQueue(), true);
     }
@@ -635,13 +652,6 @@ public final class PlayQueueActivity extends AppCompatActivity
         if (player != null) {
             queueControlBinding.liveSync.setClickable(!player.isLiveEdge());
         }
-
-        // this will make sure progressCurrentTime has the same width as progressEndTime
-        final ViewGroup.LayoutParams currentTimeParams =
-                queueControlBinding.currentTime.getLayoutParams();
-        currentTimeParams.width = Math.max(queueControlBinding.endTime.getWidth(),
-                queueControlBinding.endTime.getMinimumWidth());
-        queueControlBinding.currentTime.setLayoutParams(currentTimeParams);
     }
 
     @Override
@@ -768,7 +778,15 @@ public final class PlayQueueActivity extends AppCompatActivity
             return;
         }
 
-        if (getSupportActionBar() != null) {
+        final boolean offline = player.isPlayingOffline();
+        if (offlineControls != offline || displayedPlayerType != player.getPlayerType()) {
+            offlineControls = offline;
+            displayedPlayerType = player.getPlayerType();
+            invalidateOptionsMenu();
+        }
+        if (getSupportActionBar() != null && offline) {
+            getSupportActionBar().setSubtitle(R.string.offline_saved_copy);
+        } else if (getSupportActionBar() != null) {
             final int status = player.audioPlayerSelected()
                     ? (DataSaver.isEnabled(this) ? R.string.audio_only_status
                     : R.string.background_audio_status) : R.string.video_playback_status;
@@ -777,17 +795,23 @@ public final class PlayQueueActivity extends AppCompatActivity
         }
 
         updatingAutoQueueControl = true;
+        queueControlBinding.controlAutoQueue.setVisibility(offline ? View.GONE : View.VISIBLE);
+        queueControlBinding.autoQueueDivider.setVisibility(offline ? View.GONE : View.VISIBLE);
         queueControlBinding.controlAutoQueue.setChecked(player.isAutoQueueEnabled());
         updatingAutoQueueControl = false;
 
         SleepTimerDialog.updateButton(queueControlBinding.controlSleepTimer, player);
 
-        updateRecommendationPreview();
+        updateRecommendationPreview(offline);
     }
 
-    private void updateRecommendationPreview() {
+    private void updateRecommendationPreview(final boolean offline) {
         final Player.RecommendationStatus status = player.getRecommendationStatus();
         final PlayQueueItem nextItem = player.getNextRecommendation();
+        // A saved queue can have a next track, but cannot load or replace recommendations.
+        queueControlBinding.recommendationPreview.setVisibility(
+                offline && nextItem == null ? View.GONE : View.VISIBLE);
+        queueControlBinding.controlRecommendation.setVisibility(offline ? View.GONE : View.VISIBLE);
         final String title;
         final int buttonText;
         boolean buttonEnabled = true;
@@ -825,7 +849,7 @@ public final class PlayQueueActivity extends AppCompatActivity
         queueControlBinding.controlRecommendation.setContentDescription(getString(buttonText));
         queueControlBinding.controlRecommendation.setEnabled(buttonEnabled);
         queueControlBinding.controlRecommendationOptions.setVisibility(
-                status == Player.RecommendationStatus.READY && nextItem != null
+                !offline && status == Player.RecommendationStatus.READY && nextItem != null
                         && player.canReplaceNextRecommendation() ? View.VISIBLE : View.GONE);
         queueControlBinding.recommendationPreview.setContentDescription(getString(
                 R.string.personal_recommendation_next) + ": " + title);

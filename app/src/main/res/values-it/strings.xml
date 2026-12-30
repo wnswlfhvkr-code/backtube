@@ -844,8 +844,6 @@
     <string name="short_thousand">%sK</string>
     <string name="short_million">%sMilio.</string>
     <string name="short_billion">%sMilia.</string>
-    <string name="migration_info_7_8_title">Rimosse tendenze combinate YouTube</string>
-    <string name="migration_info_7_8_message">YouTube ha interrotto la pagina di tendenza combinata il 21 luglio 2025. NewPipe ha sostituito la pagina di tendenza predefinita con le dirette in tendenza.\n\nPuoi anche selezionare diverse pagine di tendenza in \"Impostazioni &gt; Contenuto &gt; Contenuto della pagina principale\".</string>
     <string name="trending_gaming">Giochi in tendenza</string>
     <string name="trending_podcasts">Podcast in tendenza</string>
     <string name="trending_movies">Film e spettacoli in tendenza</string>

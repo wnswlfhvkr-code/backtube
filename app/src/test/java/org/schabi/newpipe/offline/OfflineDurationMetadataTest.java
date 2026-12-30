@@ -1,6 +1,7 @@
 package org.schabi.newpipe.offline;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.when;
@@ -47,7 +48,7 @@ public class OfflineDurationMetadataTest {
         resetLibrary();
         final Context context = mock(Context.class);
         when(context.getApplicationContext()).thenReturn(context);
-        when(context.getFilesDir()).thenReturn(temporary.getRoot());
+        OfflineTestStorage.attachTo(context, temporary.getRoot());
         when(context.getString(R.string.offline_saved_copy)).thenReturn("Saved copy");
         library = OfflineLibrary.get(context);
         entry = library.store().create("Generated audio", "https://example.invalid/generated",
@@ -124,6 +125,24 @@ public class OfflineDurationMetadataTest {
         } finally {
             RxJavaPlugins.reset();
             RxAndroidPlugins.reset();
+        }
+    }
+
+    @Test public void onlyValidDurationsOfTheSameReadyFileAreReused() throws Exception {
+        final OfflineStore store = library.store();
+        try (MockedConstruction<MediaMetadataRetriever> codecs = metadata("287900")) {
+            assertEquals(287, library.queueAll().getItem().getDuration());
+            assertEquals(287, library.queue(entry).getItem().getDuration());
+            assertEquals(287, library.durationSeconds(0, entry.localUrl()));
+            assertEquals(1, codecs.constructed().size());
+            assertTrue(store.file(entry).delete());
+            assertEquals(-1, library.durationSeconds(0, entry.localUrl()));
+        }
+        assertTrue(store.prepareRetry(entry.id));
+        store.copy(entry.id, new ByteArrayInputStream(new byte[]{4, 5, 6}));
+        try (MockedConstruction<MediaMetadataRetriever> codecs = metadata("41000")) {
+            assertEquals(41, library.queue(entry).getItem().getDuration());
+            assertEquals(1, codecs.constructed().size());
         }
     }
 

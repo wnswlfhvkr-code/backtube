@@ -829,8 +829,6 @@
     <string name="short_thousand">%sK</string>
     <string name="short_million">%sM</string>
     <string name="short_billion">%sB</string>
-    <string name="migration_info_7_8_title">YouTube birleşik trendler kaldırıldı</string>
-    <string name="migration_info_7_8_message">YouTube, 21 Temmuz 2025\'ten sonra birleşik trendler sayfasını kaldırdı. NewPipe, öntanımlı trendler sayfasını trend canlı akışlarla değiştirdi.\n\n\"Ayarlar &gt; İçerik &gt; Ana sayfanın içeriği\"nden başka trend sayfalar seçebilirsiniz.</string>
     <string name="trending_gaming">Oyun trendleri</string>
     <string name="trending_podcasts">Trend podcastler</string>
     <string name="trending_movies">Trend film ve gösteriler</string>

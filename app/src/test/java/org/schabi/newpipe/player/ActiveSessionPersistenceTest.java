@@ -4,28 +4,37 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import android.content.SharedPreferences;
 import android.os.SystemClock;
 
 import com.google.android.exoplayer2.ExoPlayer;
+import com.google.android.exoplayer2.Player.PositionInfo;
 import com.google.android.exoplayer2.Timeline;
 
 import org.junit.Test;
 import org.mockito.MockedStatic;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.extractor.stream.StreamType;
+import org.schabi.newpipe.offline.OfflineLibrary;
+import org.schabi.newpipe.offline.OfflineMediaTag;
+import org.schabi.newpipe.offline.OfflineStore;
 import org.schabi.newpipe.player.helper.LastPlaybackSessionStore;
 import org.schabi.newpipe.player.mediaitem.MediaItemTag;
+import org.schabi.newpipe.player.playqueue.OfflinePlayQueue;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
 import org.schabi.newpipe.player.playqueue.SinglePlayQueue;
+import org.schabi.newpipe.player.ui.PlayerUiList;
 
 import java.lang.reflect.Field;
 import java.util.HashMap;
@@ -35,6 +44,67 @@ import java.util.Optional;
 
 /** Real Player persistence and JSON store with Android preferences/media boundaries substituted. */
 public class ActiveSessionPersistenceTest {
+    @Test
+    public void lateSeekAdjustmentCannotUndoTheNextSavedSelection() throws Exception {
+        final OfflinePlayQueue queue = new OfflinePlayQueue(List.of(
+                saved("A"), saved("B"), saved("C")), 1);
+        final OfflineLibrary library = mock(OfflineLibrary.class);
+        final OfflineStore store = mock(OfflineStore.class);
+        when(library.store()).thenReturn(store);
+        when(store.find(anyInt(), anyString())).thenReturn(mock(OfflineStore.Entry.class));
+
+        // Previous, Next, Next. A's decoder corrects its seek after B was selected.
+        queue.offsetIndex(-1);
+        final OfflineMediaTag a = new OfflineMediaTag(queue.getItem());
+        final Player player = playerOnFirstItem(queue);
+        try (MockedStatic<MediaItemTag> tags = mockStatic(MediaItemTag.class);
+             MockedStatic<OfflineLibrary> libraries = mockStatic(OfflineLibrary.class);
+             MockedStatic<android.util.Log> logging = mockStatic(android.util.Log.class)) {
+            tags.when(() -> MediaItemTag.from(any())).thenReturn(Optional.of(a));
+            libraries.when(() -> OfflineLibrary.get(any())).thenReturn(library);
+            assertNextTwice(player, queue);
+        }
+    }
+
+    @Test
+    public void lateSeekAdjustmentCannotUndoTheNextStreamSelection() throws Exception {
+        final SinglePlayQueue queue = new SinglePlayQueue(
+                List.of(item("A"), item("B"), item("C")), 0);
+        final Player player = playerOnFirstItem(queue);
+        try (MockedStatic<android.util.Log> logging = mockStatic(android.util.Log.class)) {
+            assertNextTwice(player, queue);
+            // Explicit seeks from the media session must still select the requested window.
+            player.onPositionDiscontinuity(position(2), position(1),
+                    ExoPlayer.DISCONTINUITY_REASON_SEEK);
+            assertEquals(1, queue.getIndex());
+        }
+    }
+
+    private static StreamInfoItem saved(final String id) {
+        return new StreamInfoItem(0, "backtube-offline:" + id, id, StreamType.VIDEO_STREAM);
+    }
+
+    private static Player playerOnFirstItem(final PlayQueue queue) throws Exception {
+        final Player player = mock(Player.class);
+        set(player, "playQueue", queue);
+        set(player, "currentItem", queue.getItem());
+        doCallRealMethod().when(player).onPositionDiscontinuity(any(), any(), anyInt());
+        return player;
+    }
+
+    private static PositionInfo position(final int index) {
+        return new PositionInfo(null, index, null, null, index, 0, 0, -1, -1);
+    }
+
+    private static void assertNextTwice(final Player player, final PlayQueue queue) {
+        queue.offsetIndex(1);
+        player.onPositionDiscontinuity(position(0), position(0),
+                ExoPlayer.DISCONTINUITY_REASON_SEEK_ADJUSTMENT);
+        queue.offsetIndex(1);
+        assertEquals(2, queue.getIndex());
+        verify(player, never()).saveStreamProgressStateCompleted();
+    }
+
     @Test
     public void latestActivePositionWinsAfterPauseAndContinuedPlayback() throws Exception {
         final Map<String, String> persisted = new HashMap<>();
@@ -91,6 +161,7 @@ public class ActiveSessionPersistenceTest {
                 org.mockito.ArgumentMatchers.anyLong());
         set(restoredPlayer, "playQueue", snapshot.getQueue());
         set(restoredPlayer, "simpleExoPlayer", exo);
+        set(restoredPlayer, "UIs", new PlayerUiList());
         try (MockedStatic<android.util.Log> logging = mockStatic(android.util.Log.class)) {
             restoredPlayer.onPlaybackSynchronize(snapshot.getQueue().getItem(), true);
         }

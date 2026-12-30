@@ -103,6 +103,51 @@ public class OfflinePlayQueueTest {
         assertEquals(first.localUrl(), queue.getItem().getUrl());
     }
 
+    @Test public void seekingRepeatedSaveDoesNotJumpToItsFirstOccurrence() throws Exception {
+        final var repeated = saved("repeated");
+        final var middle = saved("middle");
+        final OfflinePlayQueue queue = repeatedQueue(repeated, middle, 2);
+        final PlayQueueItem last = queue.getItem();
+        assertEquals(2, queue.reconcileTransition(repeated.localUrl(), store, false));
+        assertEquals(last, queue.getItem());
+        assertEquals(last, queue.transitionTarget(repeated.localUrl(), store, true));
+    }
+
+    @Test public void deletedRepeatedTailDoesNotLoopToAnEarlierSong() throws Exception {
+        final var repeated = saved("repeated");
+        final var middle = saved("middle");
+        final OfflinePlayQueue queue = repeatedQueue(repeated, middle, 2);
+        store.delete(repeated.id);
+        assertNull(queue.transitionTarget(repeated.localUrl(), store, false));
+        assertEquals(-1, queue.reconcileTransition(repeated.localUrl(), store, true));
+    }
+
+    @Test public void automaticTransitionFollowsExactOccurrenceAfterRemovingAnEarlierSong()
+            throws Exception {
+        final var repeated = saved("repeated");
+        final var middle = saved("middle");
+        final OfflinePlayQueue queue = repeatedQueue(repeated, middle, 1);
+        final PlayQueueItem last = queue.getItem(2);
+        final OfflineMediaTag tag = (OfflineMediaTag) new OfflineMediaTag(last)
+                .withExtras("generated");
+        assertEquals(last, tag.getQueueItem());
+        store.delete(middle.id);
+        assertEquals(1, queue.reconcileTransition(repeated.localUrl(), store, true,
+                false, tag.getQueueItem()));
+        assertEquals(last, queue.getItem());
+        assertEquals(0, queue.reconcileTransition(repeated.localUrl(), store, true,
+                true, queue.getItem(0)));
+    }
+
+    private OfflinePlayQueue repeatedQueue(final OfflineStore.Entry repeated,
+                                           final OfflineStore.Entry middle, final int index) {
+        final var a = new StreamInfoItem(0, repeated.localUrl(), repeated.title,
+                StreamType.AUDIO_STREAM);
+        final var b = new StreamInfoItem(0, middle.localUrl(), middle.title,
+                StreamType.AUDIO_STREAM);
+        return new OfflinePlayQueue(List.of(a, b, a), index);
+    }
+
     @Test public void deletedFutureItemIsSkippedWhileCurrentReaderMayFinish() throws Exception {
         final OfflineStore.Entry current = saved("current");
         final OfflineStore.Entry deleted = saved("deleted");

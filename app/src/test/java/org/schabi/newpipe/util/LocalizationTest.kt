@@ -9,6 +9,22 @@ import org.junit.Test
 import org.ocpsoft.prettytime.PrettyTime
 
 class LocalizationTest {
+    @Test
+    fun `default content language follows system locale`() {
+        assertEquals(
+            Locale.KOREAN,
+            Localization.resolvePreferredContentLocale("system", "system", Locale.KOREAN)
+        )
+    }
+
+    @Test
+    fun `explicit content language overrides system locale`() {
+        assertEquals(
+            Locale.forLanguageTag("en-GB"),
+            Localization.resolvePreferredContentLocale("en-GB", "system", Locale.KOREAN)
+        )
+    }
+
     @Test(expected = NullPointerException::class)
     fun `relativeTime() must fail without initializing pretty time`() {
         Localization.relativeTime(OffsetDateTime.of(2021, 1, 6, 0, 0, 0, 0, ZoneOffset.UTC))

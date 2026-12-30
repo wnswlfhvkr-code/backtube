@@ -841,8 +841,6 @@
     <string name="channel_tab_likes">Gostos</string>
     <string name="migration_info_6_7_title">Página Top 50 do SoundCloud removida</string>
     <string name="migration_info_6_7_message">O SoundCloud descontinuou os gráficos originais do Top 50. A guia correspondente foi removida da sua página principal.</string>
-    <string name="migration_info_7_8_title">Tendência combinada do YouTube removida</string>
-    <string name="migration_info_7_8_message">O YouTube descontinuou a página de tendência combinada a partir de 21 de julho de 2025. O NewPipe substituiu a página de tendência predefinida com as streams ao vivo de tendência.\n\nTambém pode escolher páginas de tendência diferentes em \"Definições &gt; Conteúdo &gt; Conteúdo da página principal\".</string>
     <string name="trending_gaming">Tendências de jogos</string>
     <string name="trending_podcasts">Tendências de podcasts</string>
     <string name="trending_movies">Tendências de filmes e shows</string>

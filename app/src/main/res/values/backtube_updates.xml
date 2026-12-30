@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_menu_hint">Check GitHub for updates or choose an APK file</string>
+    <string name="github_releases_title">View releases on GitHub</string>
+    <string name="update_rate_limited">GitHub’s request limit was reached. Try again later or view releases below.</string>
+    <string name="update_installed">Installed version</string>
+    <string name="update_build">%1$s · Build %2$d · %3$s</string>
+    <string name="update_personal">Personal</string>
+    <string name="update_test">Test</string>
+    <string name="update_local_build">Local build</string>
+    <string name="update_check_hint">Look for a matching APK on GitHub Releases.</string>
+    <string name="update_local">Update from an APK file</string>
+    <string name="update_local_hint">Choose a newer APK signed with the same key.</string>
+    <string name="update_automatic">Notify me about updates</string>
+    <string name="update_auto_hint">Check GitHub when the app starts, at most once every 6 hours. Downloads always require your approval.</string>
+    <string name="update_notifications_off">Allow app notifications in Android settings to receive update alerts.</string>
+    <string name="update_notification_settings">Open Android notification settings</string>
+    <string name="update_notify_title">A backtube update is available</string>
+    <string name="update_notify_body">Tap to review build %1$d.</string>
+    <string name="update_unpublished">No matching APK is published yet. You can choose a file below.</string>
+    <string name="update_no_newer">No newer version is available. Latest published build is %1$d.</string>
+    <string name="update_check_failed">Could not check GitHub. Check your connection and try again later.</string>
+    <string name="update_download">Download build %1$d</string>
+    <string name="update_size">%1$s · GitHub Releases</string>
+    <string name="update_downloading">Downloading… %1$d%%</string>
+    <string name="update_verifying">Checking the APK and its signature…</string>
+    <string name="update_tap_cancel">Tap to cancel</string>
+    <string name="update_cancelled">Update cancelled.</string>
+    <string name="update_bad_file">Invalid or damaged APK. Choose a signed APK under 100 MB.</string>
+    <string name="update_integrity_error">Release details or file checksum did not match. The download was discarded.</string>
+    <string name="update_download_failed">Download failed. Check your connection and free space, then try again.</string>
+    <string name="update_read_failed">Cannot read the APK. Check the file and available storage, then select it again.</string>
+    <string name="update_wrong_app">This APK is for a different app. Choose the same edition as the installed one.</string>
+    <string name="update_wrong_signer">The APK signature does not match the installed app. Keep your app and choose a matching APK.</string>
+    <string name="update_old_apk">This APK is the same version or older. Choose a higher build number.</string>
+    <string name="update_incompatible">This update is incompatible with your Android version or device.</string>
+    <string name="update_install">Install build %1$d</string>
+    <string name="update_ready">Signature verified. Confirm the update on the Android installation screen.</string>
+    <string name="update_allow_install">Allow installs from this source in Android settings, then tap Install again.</string>
+    <string name="update_preparing">Preparing the Android installer…</string>
+    <string name="update_install_failed">Could not start or finish installation. Please try again.</string>
+    <string name="update_storage_error">Free up space and try installing again.</string>
+    <string name="update_picker_error">Could not open the system file picker.</string>
+    <string name="update_settings_error">Open Android settings and allow installs from this app, then try again.</string>
+</resources>

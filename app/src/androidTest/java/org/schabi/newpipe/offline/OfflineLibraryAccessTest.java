@@ -3,6 +3,7 @@ package org.schabi.newpipe.offline;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.Manifest;
@@ -21,8 +22,10 @@ import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.EditText;
 import android.widget.TextView;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.Toolbar;
 import androidx.annotation.StringRes;
 import androidx.drawerlayout.widget.DrawerLayout;
@@ -45,6 +48,7 @@ import org.schabi.newpipe.extractor.MediaFormat;
 import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamType;
+import org.schabi.newpipe.player.PlaybackTestUi;
 import org.schabi.newpipe.util.AudioTrackAdapter.AudioTracksWrapper;
 
 import java.io.File;
@@ -259,13 +263,47 @@ public class OfflineLibraryAccessTest {
             await(() -> active(OfflineLibraryActivity.class) != null
                     && active(OfflineLibraryActivity.class).getResources().getConfiguration()
                     .orientation == Configuration.ORIENTATION_LANDSCAPE);
+            // Show the newly moved first title before requesting focus on the next row.
+            awaitShelf(second.title);
+            captureShelf("offline-saved-landscape.png");
             awaitShelf();
             final int playable = library.queueAll().size();
             main(() -> {
-                final TextView count = active(OfflineLibraryActivity.class)
-                        .findViewById(R.id.offline_playable_count);
-                assertTrue(count.getText().toString().contains(
-                        Integer.toString(playable)));
+                final var shelf = active(OfflineLibraryActivity.class);
+                final TextView count = shelf.findViewById(R.id.offline_playable_count);
+                assertEquals(shelf.getString(R.string.offline_playable_count, playable),
+                        count.getText().toString());
+                final TextView play = shelf.findViewById(R.id.offline_play_all);
+                assertEquals(shelf.getString(R.string.offline_play_all_count, playable),
+                        play.getText().toString());
+                assertReachable(play, "play all with count");
+                assertReachable(shelf.findViewById(R.id.offline_select), "select");
+                assertReachable(shelf.findViewById(R.id.offline_manage), "manage");
+                final RecyclerView list = shelf.findViewById(R.id.offline_saved_rows);
+                final View menu = list.getChildAt(0).findViewById(R.id.offline_item_menu);
+                final Rect bounds = new Rect();
+                final boolean visible = menu.getGlobalVisibleRect(bounds);
+                assertTrue("saved item menu clipped in landscape to " + bounds.height()
+                                + " of " + menu.getHeight() + " in " + list.getHeight(),
+                        visible && bounds.height() == menu.getHeight() && bounds.width() > 0);
+                assertTrue(shelf.findViewById(R.id.offline_select).performClick());
+                return null;
+            });
+            await(() -> active(OfflineLibraryActivity.class)
+                    .findViewById(R.id.offline_play_selected).isLaidOut());
+            captureShelf("offline-select-landscape.png");
+            main(() -> {
+                final var shelf = active(OfflineLibraryActivity.class);
+                final RecyclerView list = shelf.findViewById(R.id.offline_saved_rows);
+                final View item = list.getChildAt(0);
+                final int target = Math.round(
+                        48 * shelf.getResources().getDisplayMetrics().density);
+                final Rect visible = new Rect();
+                assertTrue("no selectable row", item != null && item.getGlobalVisibleRect(visible)
+                        && visible.height() >= target);
+                assertReachable(shelf.findViewById(R.id.offline_play_selected), "play selected");
+                assertReachable(shelf.findViewById(R.id.offline_clear_selection), "clear");
+                assertReachable(shelf.findViewById(R.id.offline_cancel_selection), "cancel");
                 return null;
             });
         } finally {
@@ -305,6 +343,257 @@ public class OfflineLibraryAccessTest {
             assertTrue(shelf.findViewById(R.id.offline_storage_summary).isShown());
             return null;
         });
+    }
+
+    @Test
+    public void savedSizeRemainsVisibleAndEmptyShelfDisablesUnavailableActions() throws Exception {
+        final OfflineLibraryActivity shelf = (OfflineLibraryActivity)
+                InstrumentationRegistry.getInstrumentation().startActivitySync(
+                        new Intent(context, OfflineLibraryActivity.class)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        awaitShelf();
+        main(() -> {
+            final View row = shelf.findViewById(R.id.offline_saved_rows)
+                    .findViewWithTag(saved.id);
+            final TextView details = row.findViewById(R.id.itemAdditionalDetails);
+            assertEquals(shelf.getString(R.string.offline_audio_play) + " · "
+                    + shelf.getString(R.string.offline_size_kb, 16), details.getText().toString());
+            for (int n = 0; n < details.getLineCount(); n++) {
+                assertEquals("visible file size", 0, details.getLayout().getEllipsisCount(n));
+            }
+            assertTrue(row.findViewById(R.id.itemRoot).getContentDescription()
+                    .toString().contains(shelf.getString(R.string.offline_ready)));
+            assertTrue(shelf.findViewById(R.id.offline_select).isEnabled());
+            assertTrue(shelf.findViewById(R.id.offline_select).performClick());
+            assertTrue(shelf.findViewById(R.id.offline_play_selected).isShown());
+            return null;
+        });
+        library.store().delete(saved.id);
+        if (library.store().list().isEmpty()) {
+            await(() -> !shelf.findViewById(R.id.offline_play_all).isEnabled()
+                    && !shelf.findViewById(R.id.offline_select).isEnabled());
+            main(() -> {
+                final View picker = shelf.findViewById(R.id.offline_empty_import);
+                assertTrue("an empty shelf must offer import", picker.isShown()
+                        && picker.isEnabled() && picker.hasOnClickListeners());
+                assertFalse(shelf.findViewById(R.id.offline_play_selected).isShown());
+                assertTrue(shelf.findViewById(R.id.offline_manage).isShown());
+                shelf.findViewById(R.id.offline_manage).performClick();
+                assertFalse(picker.isShown());
+                assertFalse(shelf.findViewById(R.id.offline_delete_all).isEnabled());
+                return null;
+            });
+        }
+    }
+
+    @Test
+    public void emptyShelfImportAndSettingsStayReachableInLandscape() throws Exception {
+        assertTrue(context.getPackageName().contains(".debug."));
+        assertEquals(List.of(saved.id), savedIds());
+        library.store().delete(saved.id);
+        final var original = InstrumentationRegistry.getInstrumentation().startActivitySync(
+                new Intent(context, OfflineLibraryActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        main(() -> {
+            original.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+            return null;
+        });
+        await(() -> {
+            final var shelf = active(OfflineLibraryActivity.class);
+            if (shelf == null || !shelf.hasWindowFocus() || shelf.getResources()
+                    .getConfiguration().orientation != Configuration.ORIENTATION_LANDSCAPE) {
+                return false;
+            }
+            // The configuration can change while the old portrait layout is still attached.
+            final View picker = shelf.findViewById(R.id.offline_empty_import);
+            final View window = picker.getRootView();
+            return window.getWidth() > window.getHeight() && picker.isShown()
+                    && picker.isLaidOut() && picker.getGlobalVisibleRect(new Rect());
+        });
+        main(() -> {
+            final var shelf = active(OfflineLibraryActivity.class);
+            final View picker = shelf.findViewById(R.id.offline_empty_import);
+            final int target = Math.round(48 * shelf.getResources().getDisplayMetrics().density);
+            final Rect bounds = new Rect();
+            assertTrue("no visible import target", picker.getGlobalVisibleRect(bounds));
+            assertTrue("import is clipped to " + bounds.height() + " px, expected " + target,
+                    bounds.height() >= target);
+            assertFalse(shelf.findViewById(R.id.offline_play_all).isShown());
+            assertFalse(shelf.findViewById(R.id.offline_select).isShown());
+            return null;
+        });
+        captureShelf("offline-empty-landscape.png");
+        assertTrue(main(() -> active(OfflineLibraryActivity.class)
+                .findViewById(R.id.offline_manage).performClick()));
+        await(() -> active(OfflineLibraryActivity.class)
+                .findViewById(R.id.offline_storage_limit_button).isShown());
+        recreateShelf();
+        await(() -> {
+            final var shelf = active(OfflineLibraryActivity.class);
+            return shelf != null && shelf.hasWindowFocus()
+                    && shelf.findViewById(R.id.offline_storage_limit_button).isShown();
+        });
+        main(() -> {
+            final var shelf = active(OfflineLibraryActivity.class);
+            final View limit = shelf.findViewById(R.id.offline_storage_limit_button);
+            limit.requestRectangleOnScreen(new Rect(0, 0, limit.getWidth(), limit.getHeight()),
+                    true);
+            final Rect visible = new Rect();
+            assertTrue("limit setting clipped after restoring settings",
+                    limit.getGlobalVisibleRect(visible) && visible.height() == limit.getHeight());
+            return null;
+        });
+        checkCompactLimitDialog();
+    }
+
+    private void captureShelf(final String name) throws Exception {
+        if (Boolean.parseBoolean(InstrumentationRegistry.getArguments()
+                .getString("captureOfflinePlayback"))) {
+            PlaybackTestUi.captureScreen(context, name);
+        }
+    }
+
+    private void checkCompactLimitDialog() throws Exception {
+        final int previous = library.storageLimitMb();
+        final AlertDialog dialog = main(() -> openStorageLimitDialog(
+                active(OfflineLibraryActivity.class)));
+        await(() -> dialog.findViewById(R.id.offline_storage_limit_input).isLaidOut()
+                && dialog.getButton(AlertDialog.BUTTON_POSITIVE).hasWindowFocus());
+        captureShelf("offline-limit-landscape.png");
+        main(() -> {
+            final EditText input = dialog.findViewById(R.id.offline_storage_limit_input);
+            assertReachable(input, "storage input");
+            assertReachable(dialog.getButton(AlertDialog.BUTTON_POSITIVE), "save");
+            input.setText("1234");
+            return null;
+        });
+        recreateShelf();
+        await(() -> {
+            final var shelf = active(OfflineLibraryActivity.class);
+            final AlertDialog current = shelf == null ? null : storageLimitDialog(shelf);
+            return current != null && current.isShowing()
+                    && current.getButton(AlertDialog.BUTTON_NEGATIVE).hasWindowFocus();
+        });
+        main(() -> {
+            final var restored = storageLimitDialog(active(OfflineLibraryActivity.class));
+            final EditText input = restored.findViewById(R.id.offline_storage_limit_input);
+            assertEquals("1234", input.getText().toString());
+            assertReachable(input, "restored storage input");
+            final View cancel = restored.getButton(AlertDialog.BUTTON_NEGATIVE);
+            assertReachable(cancel, "cancel");
+            cancel.performClick();
+            return null;
+        });
+        assertEquals(previous, library.storageLimitMb());
+    }
+
+    private static void assertReachable(final View control, final String name) {
+        control.requestRectangleOnScreen(new Rect(0, 0, control.getWidth(),
+                control.getHeight()), true);
+        final Rect bounds = new Rect();
+        final boolean visible = control.getGlobalVisibleRect(bounds);
+        assertTrue(name + " clipped to " + bounds.height() + " of " + control.getHeight(),
+                visible && bounds.height() == control.getHeight() && bounds.width() > 0);
+    }
+
+    @Test
+    public void deleteAllOnlyRemovesTheItemsVisibleAtConfirmation() throws Exception {
+        assertTrue("use only a disposable debug app", context.getPackageName().contains(".debug."));
+        // Never confirm deletion unless this test owns the entire visible shelf.
+        assertEquals(List.of(saved.id), savedIds());
+        final OfflineLibraryActivity shelf = (OfflineLibraryActivity)
+                InstrumentationRegistry.getInstrumentation().startActivitySync(
+                        new Intent(context, OfflineLibraryActivity.class)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        awaitShelf();
+        main(() -> {
+            assertTrue(shelf.findViewById(R.id.offline_manage).performClick());
+            assertTrue(shelf.findViewById(R.id.offline_delete_all).performClick());
+            return null;
+        });
+        awaitAccessibilityText(context.getResources().getQuantityString(
+                R.plurals.offline_delete_all_title, 1, 1), -1);
+        final OfflineStore.Entry later = newGeneratedEntry("Generated after confirmation");
+        try {
+            library.store().copy(later.id, new FileInputStream(source));
+            OfflineShelfTestUi.tapVisibleAction(context.getString(R.string.offline_delete_all));
+            await(() -> {
+                try {
+                    return library.store().get(saved.id) == null;
+                } catch (final java.io.IOException error) {
+                    throw new AssertionError(error);
+                }
+            });
+            assertEquals(List.of(later.id), savedIds());
+            assertEquals(OfflineStore.State.READY, library.store().get(later.id).state);
+            assertEquals(source.length(), library.store().file(later).length());
+            assertTrue(source.isFile());
+        } finally {
+            library.store().delete(later.id);
+        }
+    }
+
+    @Test
+    public void storageLimitCanBeEditedAndReopenedWithoutDeletingSavedMedia() throws Exception {
+        final int originalLimitMb = library.storageLimitMb();
+        try {
+            final OfflineLibraryActivity shelf = (OfflineLibraryActivity)
+                    InstrumentationRegistry.getInstrumentation().startActivitySync(
+                            new Intent(context, OfflineLibraryActivity.class)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            awaitShelf();
+            final long used = library.store().usedBytes();
+            main(() -> {
+                shelf.findViewById(R.id.offline_manage).performClick();
+                final AlertDialog dialog = openStorageLimitDialog(shelf);
+                final EditText input = dialog.findViewById(R.id.offline_storage_limit_input);
+                for (final String invalid : List.of("", "0", "-1", "1.5", "2147483648")) {
+                    input.setText(invalid);
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                    assertTrue(dialog.isShowing());
+                    assertEquals(shelf.getString(R.string.offline_storage_limit_invalid),
+                            input.getError().toString());
+                    assertEquals(originalLimitMb, library.storageLimitMb());
+                }
+
+                input.setText("2000");
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                assertEquals(2_000_000_000L, library.store().limitBytes());
+                final TextView visibleSummary = shelf.findViewById(R.id.offline_storage_summary);
+                final String expected = used < 1_000_000
+                        ? shelf.getString(R.string.offline_small_summary,
+                                shelf.getString(R.string.offline_size_kb, used / 1000), 2000)
+                        : shelf.getString(R.string.offline_summary, used / 1_000_000.0, 2000);
+                assertEquals(expected, visibleSummary.getText().toString());
+                return null;
+            });
+            assertEquals(OfflineStore.State.READY, library.store().get(saved.id).state);
+            await(() -> shelf.hasWindowFocus());
+            main(() -> {
+                final AlertDialog reopened = openStorageLimitDialog(shelf);
+                final EditText input = reopened.findViewById(R.id.offline_storage_limit_input);
+                assertEquals("2000", input.getText().toString());
+                reopened.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+                return null;
+            });
+        } finally {
+            library.setStorageLimitMb(originalLimitMb);
+        }
+    }
+
+    private static AlertDialog openStorageLimitDialog(final OfflineLibraryActivity shelf) {
+        shelf.findViewById(R.id.offline_storage_limit_button).performClick();
+        final AlertDialog current = storageLimitDialog(shelf);
+        assertNotNull(current);
+        return current;
+    }
+
+    private static AlertDialog storageLimitDialog(final OfflineLibraryActivity shelf) {
+        return (AlertDialog) shelf.getSupportFragmentManager().getFragments().stream()
+                .filter(OfflineLibraryActivity.StorageLimitDialog.class::isInstance)
+                .map(OfflineLibraryActivity.StorageLimitDialog.class::cast)
+                .findFirst().map(OfflineLibraryActivity.StorageLimitDialog::getDialog)
+                .orElse(null);
     }
 
     @Test
@@ -385,11 +674,15 @@ public class OfflineLibraryAccessTest {
             final TextView details = row.findViewById(R.id.itemAdditionalDetails);
             final int kindLabel = stateLabel == R.string.offline_ready
                     ? R.string.offline_audio_play : R.string.offline_audio_copy;
-            if (!details.getText().toString().startsWith(shelf.getString(kindLabel)
-                    + " · " + shelf.getString(stateLabel) + " · ")) {
+            final View root = row.findViewById(R.id.itemRoot);
+            final String visible = details.getText().toString();
+            final int primary = playable ? kindLabel : stateLabel == R.string.offline_failed
+                    ? R.string.offline_failed_short : stateLabel;
+            if (!visible.startsWith(shelf.getString(primary))
+                    || !root.getContentDescription().toString().contains(shelf.getString(kindLabel)
+                    + " · " + shelf.getString(stateLabel))) {
                 return false;
             }
-            final View root = row.findViewById(R.id.itemRoot);
             final AccessibilityNodeInfo node = root.createAccessibilityNodeInfo();
             try {
                 final boolean offersPlay = node.getActionList().stream().anyMatch(action ->
@@ -775,6 +1068,10 @@ public class OfflineLibraryAccessTest {
     }
 
     private void awaitShelf() throws Exception {
+        awaitShelf(saved.title);
+    }
+
+    private void awaitShelf(final String expectedTitle) throws Exception {
         await(() -> {
             final OfflineLibraryActivity shelf = active(OfflineLibraryActivity.class);
             if (shelf == null || !shelf.hasWindowFocus()) {
@@ -782,7 +1079,7 @@ public class OfflineLibraryAccessTest {
             }
             final TextView summary = shelf.findViewById(R.id.offline_storage_summary);
             final ArrayList<View> matches = new ArrayList<>();
-            shelf.findViewById(R.id.offline_saved_rows).findViewsWithText(matches, saved.title,
+            shelf.findViewById(R.id.offline_saved_rows).findViewsWithText(matches, expectedTitle,
                     View.FIND_VIEWS_WITH_TEXT);
             if (matches.isEmpty()) {
                 return false;

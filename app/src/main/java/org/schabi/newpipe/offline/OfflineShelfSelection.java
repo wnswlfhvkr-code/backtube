@@ -56,11 +56,18 @@ final class OfflineShelfSelection {
     }
 
     boolean reconcile(final List<OfflineStore.Entry> entries) {
+        if (!active) {
+            return false;
+        }
         final Set<String> available = new HashSet<>();
         for (final OfflineStore.Entry entry : entries) {
             if (entry.state == OfflineStore.State.READY) {
                 available.add(entry.id);
             }
+        }
+        if (available.isEmpty()) {
+            cancel();
+            return true;
         }
         return ids.retainAll(available);
     }

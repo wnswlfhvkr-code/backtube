@@ -883,8 +883,6 @@
     <string name="search_with_service_name_and_filter">البحث %1$s (%2$s)</string>
     <string name="migration_info_6_7_title">تمت إزالة صفحة أفضل 50 من SoundCloud</string>
     <string name="migration_info_6_7_message">أوقفت SoundCloud صفحة أفضل 50 الأصلية. تمت إزالة علامة التبويب المقابلة من صفحتك الرئيسية.</string>
-    <string name="migration_info_7_8_title">تمت إزالة تريندات YouTube المجمعة</string>
-    <string name="migration_info_7_8_message">أوقف YouTube صفحة الترند المدمجة اعتبارًا من 21 يوليو 2025. استبدلت NewPipe صفحة الموضوعات المتداولة الافتراضية بصفحة الموضوعات المتداولة الشائعة مع البث المباشر المتداول.\n\nيمكنك أيضًا تحديد صفحات رائجة مختلفة في \"الإعدادات &gt; المحتوى &gt; محتوى الصفحة الرئيسية\".</string>
     <string name="trending_gaming">توجهات الألعاب</string>
     <string name="trending_podcasts">توجهات البث الصوتي</string>
     <string name="trending_movies">الأفلام والعروض الأكثر رواجاً</string>

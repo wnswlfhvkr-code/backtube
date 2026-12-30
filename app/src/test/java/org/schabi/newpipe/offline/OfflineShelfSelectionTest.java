@@ -57,7 +57,15 @@ public class OfflineShelfSelectionTest {
         assertTrue(store.file(first).delete());
         assertTrue(selection.reconcile(store.list()));
         assertTrue(selection.snapshot().isEmpty());
+        assertFalse("no playable rows left to select", selection.isActive());
         assertEquals(List.of(second.id, first.id), request);
+    }
+
+    @Test public void losingAllSavedRowsRestoresManagementEvenBeforeFirstTap() {
+        selection.enter();
+        assertTrue(selection.reconcile(List.of()));
+        assertFalse(selection.isActive());
+        assertFalse(selection.reconcile(List.of()));
     }
 
     @Test public void configurationRestoreDeduplicatesAndReconcilesWithoutSelectingPositions()

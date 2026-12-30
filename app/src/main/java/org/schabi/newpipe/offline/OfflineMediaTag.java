@@ -73,6 +73,10 @@ public final class OfflineMediaTag implements MediaItemTag {
         return item.getUrl();
     }
 
+    public PlayQueueItem getQueueItem() {
+        return item;
+    }
+
     @Override public String getThumbnailUrl() {
         final List<Image> images = thumbnails.get();
         return images.isEmpty() ? "" : images.get(0).getUrl();

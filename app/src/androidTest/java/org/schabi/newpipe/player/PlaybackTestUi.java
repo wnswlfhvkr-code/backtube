@@ -10,6 +10,7 @@ import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
@@ -32,19 +33,80 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import org.schabi.newpipe.MainActivity;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.fragments.detail.VideoDetailFragment;
+import org.schabi.newpipe.player.ui.PopupPlayerUi;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** UI operations shared by local playback regression scenarios. */
-final class PlaybackTestUi {
+public final class PlaybackTestUi {
     private PlaybackTestUi() {
+    }
+
+    static void withPopupPermission(final Context context, final Player player,
+                                    final SavedPlaybackTestSupport.ThrowingRunnable action)
+            throws Exception {
+        // Disposable emulator setup only. Restore the exact app-op mode even on assertion failure;
+        // system auto-rotation and the user's orientation preference are never changed.
+        final String operation = "appops set " + context.getPackageName() + " SYSTEM_ALERT_WINDOW ";
+        final String existing = shell("appops get " + context.getPackageName()
+                + " SYSTEM_ALERT_WINDOW");
+        final Matcher mode = Pattern.compile("SYSTEM_ALERT_WINDOW: ([a-z_]+)").matcher(existing);
+        final String originalMode = mode.find() ? mode.group(1) : "default";
+        try {
+            shell(operation + "allow");
+            assertTrue(android.provider.Settings.canDrawOverlays(context));
+            action.run();
+        } finally {
+            // A failed expansion may leave an overlay attached. Remove it before revoking access.
+            try {
+                runOnMain(() -> player.UIs().destroyAll(PopupPlayerUi.class));
+            } finally {
+                shell(operation + originalMode);
+            }
+        }
+    }
+
+    private static String shell(final String command) throws Exception {
+        try (ParcelFileDescriptor descriptor = InstrumentationRegistry.getInstrumentation()
+                .getUiAutomation().executeShellCommand(command);
+             InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(descriptor);
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            final byte[] buffer = new byte[1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                output.write(buffer, 0, count);
+            }
+            return output.toString(StandardCharsets.UTF_8.name());
+        }
+    }
+
+    static void swipe(final View view, final float dx, final float dy,
+                      final boolean cancel) {
+        final long start = SystemClock.uptimeMillis();
+        final float density = view.getResources().getDisplayMetrics().density;
+        final float x = view.getWidth() / 2f;
+        final float y = view.getHeight() / 2f;
+        for (int i = 0; i <= 8; i++) {
+            final int action = i == 0 ? MotionEvent.ACTION_DOWN : i == 8
+                    ? (cancel ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP)
+                    : MotionEvent.ACTION_MOVE;
+            final MotionEvent event = MotionEvent.obtain(start, start + i * 30L, action,
+                    x + dx * density * i / 8f, y + dy * density * i / 8f, 0);
+            view.dispatchTouchEvent(event);
+            event.recycle();
+        }
     }
 
     static void clickAccessibilityText(final String text) {
@@ -77,11 +139,25 @@ final class PlaybackTestUi {
         node.getBoundsInScreen(bounds);
         node.recycle();
         assertFalse("empty accessibility bounds: " + text, bounds.isEmpty());
+        tap(bounds.centerX(), bounds.centerY());
+    }
+
+    static void tapCenter(final View view) {
+        final int[] xy = new int[2];
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            view.getLocationOnScreen(xy);
+            xy[0] += view.getWidth() / 2;
+            xy[1] += view.getHeight() / 2;
+        });
+        tap(xy[0], xy[1]);
+    }
+
+    private static void tap(final int x, final int y) {
         final long now = SystemClock.uptimeMillis();
         final MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN,
-                bounds.centerX(), bounds.centerY(), 0);
+                x, y, 0);
         final MotionEvent up = MotionEvent.obtain(now, now + 50, MotionEvent.ACTION_UP,
-                bounds.centerX(), bounds.centerY(), 0);
+                x, y, 0);
         try {
             InstrumentationRegistry.getInstrumentation().sendPointerSync(down);
             InstrumentationRegistry.getInstrumentation().sendPointerSync(up);
@@ -411,7 +487,7 @@ final class PlaybackTestUi {
         }
     }
 
-    static void captureScreen(final Context context, final String name) throws IOException {
+    public static void captureScreen(final Context context, final String name) throws IOException {
         captureScreen(context, name, null);
     }
 

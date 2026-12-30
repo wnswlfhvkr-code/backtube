@@ -43,7 +43,8 @@
     <PreferenceScreen
         android:fragment="org.schabi.newpipe.settings.UpdateSettingsFragment"
         android:icon="@drawable/ic_cloud_download"
-        android:key="update_pref_screen_key"
+        android:key="@string/update_pref_screen_key"
+        android:summary="@string/update_menu_hint"
         android:title="@string/settings_category_updates_title"
         app:iconSpaceReserved="false" />
 

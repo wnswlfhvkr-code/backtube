@@ -188,7 +188,8 @@ public class DownloadInitializer extends Thread {
                     return;
                 }
 
-                if (retryCount++ > mMission.maxRetry) {
+                if (e instanceof org.schabi.newpipe.offline.OfflineStore.StorageFullException
+                        || retryCount++ > mMission.maxRetry) {
                     Log.e(TAG, "initializer failed", e);
                     mMission.notifyError(e);
                     return;

@@ -6,6 +6,7 @@ import static org.schabi.newpipe.MainActivity.DEBUG;
 import static org.schabi.newpipe.ktx.ViewUtils.animate;
 import static org.schabi.newpipe.ktx.ViewUtils.animateRotation;
 import static org.schabi.newpipe.player.Player.RENDERER_UNAVAILABLE;
+import static org.schabi.newpipe.player.Player.STATE_BLOCKED;
 import static org.schabi.newpipe.player.Player.STATE_BUFFERING;
 import static org.schabi.newpipe.player.Player.STATE_COMPLETED;
 import static org.schabi.newpipe.player.Player.STATE_PAUSED;
@@ -68,6 +69,8 @@ import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.VideoStream;
 import org.schabi.newpipe.fragments.detail.VideoDetailFragment;
 import org.schabi.newpipe.ktx.AnimationType;
+import org.schabi.newpipe.offline.OfflineLibrary;
+import org.schabi.newpipe.offline.OfflineStore;
 import org.schabi.newpipe.player.Player;
 import org.schabi.newpipe.player.gesture.BasePlayerGestureListener;
 import org.schabi.newpipe.player.gesture.DisplayPortion;
@@ -86,7 +89,6 @@ import org.schabi.newpipe.util.external_communication.ShareUtils;
 import org.schabi.newpipe.views.player.PlayerFastSeekOverlay;
 
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -227,19 +229,32 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                 makeOnClickListener(this::onMoreOptionsClicked));
         binding.share.setOnClickListener(makeOnClickListener(() -> {
             final PlayQueueItem currentItem = player.getCurrentItem();
-            if (currentItem != null) {
-                ShareUtils.shareText(context, currentItem.getTitle(),
-                        player.getVideoUrlAtCurrentTime(), currentItem.getThumbnails());
+            final String link = player.getVideoUrlAtCurrentTime();
+            if (currentItem != null && !link.isEmpty()) {
+                ShareUtils.shareText(context, currentItem.getTitle(), link,
+                        currentItem.getThumbnails());
             }
         }));
         binding.share.setOnLongClickListener(v -> {
-            ShareUtils.copyToClipboard(context, player.getVideoUrlAtCurrentTime());
+            final String link = player.getVideoUrlAtCurrentTime();
+            if (link.isEmpty()) {
+                return false;
+            }
+            ShareUtils.copyToClipboard(context, link);
             return true;
         });
         binding.fullScreenButton.setOnClickListener(makeOnClickListener(() -> {
+            final PlayQueue queue = player.getPlayQueue();
+            if (queue == null || queue.getItem() == null) {
+                return;
+            }
             player.setRecovery();
-            NavigationHelper.playOnMainPlayer(context,
-                    Objects.requireNonNull(player.getPlayQueue()), true);
+            if (OfflineStore.isLocalUrl(queue.getItem().getUrl())
+                    && !OfflineLibrary.isVideoQueue(queue)) {
+                // Saved audio expands into its controller, which cannot host a video surface.
+                NavigationHelper.playOnBackgroundPlayer(context, queue, true, player, false);
+            }
+            NavigationHelper.playOnMainPlayer(context, queue, true);
         }));
         binding.playWithKodi.setOnClickListener(makeOnClickListener(this::onPlayWithKodiClicked));
         binding.openInBrowser.setOnClickListener(makeOnClickListener(this::onOpenInBrowserClicked));
@@ -392,6 +407,34 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         binding.playPauseButton.requestFocus();
     }
 
+    /** Bind a new main or popup view to an already loaded file, including a paused position. */
+    public void restorePlaybackControls() {
+        final ExoPlayer engine = player.getExoPlayer();
+        player.getCurrentStreamInfo().ifPresent(this::onMetadataChanged);
+        onThumbnailLoaded(player.getThumbnail());
+        onTextTracksChanged(engine.getCurrentTracks());
+        if (engine.getDuration() > 0) {
+            onPrepared();
+        }
+        updatePlayBackElementsCurrentDuration((int) engine.getCurrentPosition());
+        refreshPlaybackState();
+    }
+
+    /** Redraw this view without dispatching player events such as queue completion again. */
+    public void refreshPlaybackState() {
+        if (destroyed) {
+            return;
+        }
+        switch (player.getCurrentState()) {
+            case STATE_BLOCKED -> onBlocked();
+            case STATE_PLAYING -> onPlaying();
+            case STATE_PAUSED -> onPaused();
+            case STATE_PAUSED_SEEK -> onPausedSeek();
+            case STATE_BUFFERING -> onBuffering();
+            case STATE_COMPLETED -> onCompleted();
+        }
+    }
+
     @Override
     public void initPlayer() {
         super.initPlayer();
@@ -534,7 +577,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
         if (duration != binding.playbackSeekBar.getMax()) {
             setVideoDurationToControls(duration);
         }
-        if (player.getCurrentState() != STATE_PAUSED) {
+        if (player.getCurrentState() != STATE_PAUSED || player.isPlayingOffline()) {
             updatePlayBackElementsCurrentDuration(currentProgress);
         }
         if (player.isLoading() || bufferPercent > 90) {
@@ -1100,7 +1143,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
 
                 case VIDEO_STREAM:
                 case POST_LIVE_STREAM:
-                    if (org.schabi.newpipe.offline.OfflineStore.isLocalUrl(info.getUrl())) {
+                    if (OfflineStore.isLocalUrl(info.getUrl())) {
                         binding.playbackEndTime.setVisibility(View.VISIBLE);
                         break;
                     }
@@ -1565,7 +1608,7 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                     break;
                 }
 
-                if (player.getCurrentState() == org.schabi.newpipe.player.Player.STATE_BLOCKED) {
+                if (player.getCurrentState() == STATE_BLOCKED) {
                     return true;
                 }
 
@@ -1615,8 +1658,9 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
     }
 
     private void onOpenInBrowserClicked() {
-        player.getCurrentStreamInfo().ifPresent(streamInfo ->
-                ShareUtils.openUrlInBrowser(player.getContext(), streamInfo.getOriginalUrl()));
+        player.getCurrentStreamInfo()
+                .flatMap(info -> OfflineLibrary.externalUrl(info.getOriginalUrl()))
+                .ifPresent(link -> ShareUtils.openUrlInBrowser(context, link));
     }
     //endregion
 

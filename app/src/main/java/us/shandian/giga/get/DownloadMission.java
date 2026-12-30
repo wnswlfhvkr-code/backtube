@@ -9,6 +9,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import org.schabi.newpipe.DownloaderImpl;
+import org.schabi.newpipe.offline.OfflineDownloads;
+import org.schabi.newpipe.offline.OfflineStore;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -321,7 +323,10 @@ public class DownloadMission extends Mission {
 
     public synchronized void notifyError(int code, Exception err) {
         Log.e(TAG, "notifyError() code = " + code, err);
-        if (err != null && err.getCause() instanceof ErrnoException) {
+        if (err instanceof OfflineStore.StorageFullException) {
+            code = ERROR_INSUFFICIENT_STORAGE;
+            err = null;
+        } else if (err != null && err.getCause() instanceof ErrnoException) {
             int errno = ((ErrnoException) err.getCause()).errno;
             if (errno == OsConstants.ENOSPC) {
                 code = ERROR_INSUFFICIENT_STORAGE;
@@ -368,6 +373,10 @@ public class DownloadMission extends Mission {
     }
 
     synchronized void notifyFinished() {
+        if (metadata == null && OfflineDownloads.isManaged(this)) {
+            // A late worker may finish after registration or removal has released this mission.
+            return;
+        }
         if (current < urls.length) {
             if (++finishCount < threads.length) return;
 
@@ -401,14 +410,34 @@ public class DownloadMission extends Mission {
         try {
             storage.commitOfflineDownload();
         } catch (IOException error) {
-            errCode = ERROR_FILE_CREATION;
-            errObject = error;
+            recordOfflineCommitFailure(error);
             writeThisToFile();
             notify(DownloadManagerService.MESSAGE_ERROR);
             return;
         }
+        errCode = ERROR_NOTHING;
+        errObject = null;
         deleteThisFromFile();
         notify(DownloadManagerService.MESSAGE_FINISHED);
+    }
+
+    /** Keep the received bytes and resume record while the shelf cannot accept the file. */
+    public void recordOfflineCommitFailure(final IOException error) {
+        enqueued = false;
+        running = false;
+        errCode = error instanceof OfflineStore.StorageFullException
+                ? ERROR_INSUFFICIENT_STORAGE : ERROR_FILE_CREATION;
+        errObject = error;
+    }
+
+    /** Retry only the local registration, even if there is no network or mobile approval. */
+    public synchronized void retryOfflineCommit() {
+        if (running || metadata == null || urls.length == 0 || !isFinished()
+                || !OfflineDownloads.isManaged(this)
+                || (errCode != ERROR_FILE_CREATION && errCode != ERROR_INSUFFICIENT_STORAGE)) {
+            return;
+        }
+        notifyFinished();
     }
 
     private void notifyPostProcessing(int state) {
@@ -443,6 +472,10 @@ public class DownloadMission extends Mission {
      * Start downloading with multiple threads.
      */
     public void start() {
+        if (isFinished() && OfflineDownloads.isManaged(this)) {
+            retryOfflineCommit();
+            return;
+        }
         if (running || (isFinished() && errCode != ERROR_FILE_CREATION)
                 || urls.length < 1) return;
 
@@ -456,6 +489,7 @@ public class DownloadMission extends Mission {
 
         running = true;
         errCode = ERROR_NOTHING;
+        errObject = null;
 
         if (hasInvalidStorage()) {
             notifyError(ERROR_FILE_CREATION, null);
@@ -792,6 +826,7 @@ public class DownloadMission extends Mission {
 
     private boolean deleteThisFromFile() {
         synchronized (LOCK) {
+            if (metadata == null) return true;
             boolean res = metadata.delete();
             metadata = null;
             return res;

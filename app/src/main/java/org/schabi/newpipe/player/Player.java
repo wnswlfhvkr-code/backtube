@@ -140,6 +140,7 @@ import org.schabi.newpipe.player.ui.PlayerUi;
 import org.schabi.newpipe.player.ui.PlayerUiList;
 import org.schabi.newpipe.player.ui.PopupPlayerUi;
 import org.schabi.newpipe.player.ui.VideoPlayerUi;
+import org.schabi.newpipe.player.widget.WidgetPlayerUi;
 import org.schabi.newpipe.util.ExtractorHelper;
 import org.schabi.newpipe.util.ListHelper;
 import org.schabi.newpipe.util.InfoCache;
@@ -228,6 +229,7 @@ public final class Player implements PlaybackListener, Listener {
     private Bitmap currentThumbnail;
     @Nullable
     private coil3.request.Disposable thumbnailDisposable;
+    private long thumbnailGeneration;
 
     /*//////////////////////////////////////////////////////////////////////////
     // Player
@@ -390,10 +392,12 @@ public final class Player implements PlaybackListener, Listener {
      *                     could possibly be reused with multiple player instances
      * @param sessionConnector used to build the {@link MediaSessionPlayerUi}, lives in the service
      *                         and could possibly be reused with multiple player instances
+     * @param notificationId ID reserved by the service for this player
      */
     public Player(@NonNull final PlayerService service,
                   @NonNull final MediaSessionCompat mediaSession,
-                  @NonNull final MediaSessionConnector sessionConnector) {
+                  @NonNull final MediaSessionConnector sessionConnector,
+                  final int notificationId) {
         this.service = service;
         context = service;
         prefs = PreferenceManager.getDefaultSharedPreferences(context);
@@ -429,7 +433,7 @@ public final class Player implements PlaybackListener, Listener {
                 return;
             }
             observedAudioQuality = DataSaver.getAudioQuality(context);
-            if (playQueue != null && !exoPlayerIsNull()) {
+            if (playQueue != null && !exoPlayerIsNull() && !isPlayingOffline()) {
                 saveStreamProgressState();
                 setRecovery();
                 if (context.getString(R.string.data_saver_key).equals(key)
@@ -453,7 +457,8 @@ public final class Player implements PlaybackListener, Listener {
         // PlayerUi#initPlayer(), and UIs.call() guarantees UI order is preserved.
         UIs = new PlayerUiList(
                 new MediaSessionPlayerUi(this, mediaSession, sessionConnector),
-                new NotificationPlayerUi(this)
+                new NotificationPlayerUi(this, notificationId),
+                new WidgetPlayerUi(this)
         );
         if (connectivityManager != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -467,8 +472,7 @@ public final class Player implements PlaybackListener, Listener {
     }
 
     private void refreshNetworkAudioQuality() {
-        if (destroyed || currentMetadata instanceof OfflineMediaTag
-                || !DataSaver.isEnabled(context)) {
+        if (destroyed || isPlayingOffline() || !DataSaver.isEnabled(context)) {
             return;
         }
         final String quality = DataSaver.getAudioQuality(context);
@@ -743,6 +747,11 @@ public final class Player implements PlaybackListener, Listener {
         }
 
         UIs.call(PlayerUi::setupAfterIntent);
+        // A retained local source sends no new metadata or ready event to the replacement UI.
+        if (oldPlayerType != playerType && currentMetadata instanceof OfflineMediaTag
+                && !exoPlayerIsNull() && simpleExoPlayer.getCurrentMediaItem() != null) {
+            UIs.get(VideoPlayerUi.class).ifPresent(VideoPlayerUi::restorePlaybackControls);
+        }
         NavigationHelper.sendPlayerStartedEvent(context);
     }
 
@@ -857,6 +866,8 @@ public final class Player implements PlaybackListener, Listener {
     //region Destroy and recovery
 
     private void destroyPlayer() {
+        cancelThumbnailRequest();
+        currentThumbnail = null;
         cancelPlaybackRecovery();
         playbackRecovery.reset();
         recoveryFailed = false;
@@ -949,6 +960,13 @@ public final class Player implements PlaybackListener, Listener {
         }
 
         if (playQueue != null) {
+            // Network changes during saved playback are ignored. Compare future changes with
+            // the quality used for this online queue, even if the previous tag is still local.
+            final PlayQueueItem item = playQueue.getItem();
+            if (item != null && !OfflineStore.isLocalUrl(item.getUrl())
+                    && DataSaver.isEnabled(context)) {
+                observedAudioQuality = DataSaver.getAudioQuality(context);
+            }
             playQueueManager = new MediaSourceManager(this, playQueue);
         }
     }
@@ -1112,6 +1130,15 @@ public final class Player implements PlaybackListener, Listener {
     //////////////////////////////////////////////////////////////////////////*/
     //region Thumbnail loading
 
+    private void cancelThumbnailRequest() {
+        // A disposed target may already have a callback queued on the main thread.
+        thumbnailGeneration++;
+        if (thumbnailDisposable != null) {
+            thumbnailDisposable.dispose();
+            thumbnailDisposable = null;
+        }
+    }
+
     private void loadCurrentThumbnail(final List<Image> thumbnails) {
         if (DEBUG) {
             Log.d(TAG, "Thumbnail - loadCurrentThumbnail() called with thumbnails = ["
@@ -1119,9 +1146,8 @@ public final class Player implements PlaybackListener, Listener {
         }
 
         // Cancel any ongoing image loading
-        if (thumbnailDisposable != null) {
-            thumbnailDisposable.dispose();
-        }
+        cancelThumbnailRequest();
+        final long generation = thumbnailGeneration;
 
         // Unset currentThumbnail, since it is now outdated. This ensures it is not used in media
         // session metadata while the new thumbnail is being loaded by Coil.
@@ -1134,6 +1160,9 @@ public final class Player implements PlaybackListener, Listener {
         final var thumbnailTarget = new Target() {
             @Override
             public void onError(@Nullable final coil3.Image error) {
+                if (generation != thumbnailGeneration) {
+                    return;
+                }
                 Log.e(TAG, "Thumbnail - onError() called");
                 // there is a new thumbnail, so e.g. the end screen thumbnail needs to change, too.
                 onThumbnailLoaded(null);
@@ -1148,6 +1177,9 @@ public final class Player implements PlaybackListener, Listener {
 
             @Override
             public void onSuccess(@NonNull final coil3.Image result) {
+                if (generation != thumbnailGeneration) {
+                    return;
+                }
                 if (DEBUG) {
                     Log.d(TAG, "Thumbnail - onSuccess() called with: drawable = [" + result + "]");
                 }
@@ -1399,6 +1431,8 @@ public final class Player implements PlaybackListener, Listener {
 
         currentItem = null;
         currentMetadata = null;
+        cancelThumbnailRequest();
+        onThumbnailLoaded(null);
         simpleExoPlayer.stop();
         isPrepared = false;
 
@@ -1506,6 +1540,10 @@ public final class Player implements PlaybackListener, Listener {
         }
 
         UIs.call(PlayerUi::onPaused);
+        if (currentMetadata instanceof OfflineMediaTag) {
+            // Paused seeks, including those made in another window, have no progress loop.
+            triggerProgressUpdate();
+        }
     }
 
     private void onPausedSeek() {
@@ -1774,9 +1812,17 @@ public final class Player implements PlaybackListener, Listener {
 
         // Refresh the playback if there is a transition to the next video
         final int newIndex = newPosition.mediaItemIndex;
+        if (discontinuityReason == DISCONTINUITY_REASON_SEEK_ADJUSTMENT
+                && oldPosition.mediaItemIndex == newIndex && newIndex != playQueue.getIndex()) {
+            // A decoder can adjust the previous seek while the next selection is pending.
+            // Keep that selection and avoid marking the old item as completed.
+            return;
+        }
         if (playQueue instanceof OfflinePlayQueue queue) {
-            final String target = MediaItemTag.from(newPosition.mediaItem)
-                    .map(MediaItemTag::getStreamUrl).orElse(null);
+            final MediaItemTag tag = MediaItemTag.from(newPosition.mediaItem).orElse(null);
+            final String target = tag == null ? null : tag.getStreamUrl();
+            final PlayQueueItem occurrence = tag instanceof OfflineMediaTag saved
+                    ? saved.getQueueItem() : null;
             if (discontinuityReason == DISCONTINUITY_REASON_AUTO_TRANSITION
                     && getRepeatMode() == REPEAT_MODE_ONE
                     && queue.getItem() != null && queue.getItem().getUrl().equals(target)) {
@@ -1791,11 +1837,12 @@ public final class Player implements PlaybackListener, Listener {
                 final boolean automatic =
                         discontinuityReason == DISCONTINUITY_REASON_AUTO_TRANSITION;
                 final boolean repeatAll = getRepeatMode() == REPEAT_MODE_ALL;
-                if (automatic && queue.transitionTarget(target, store, repeatAll) == null) {
+                if (automatic && queue.transitionTarget(target, store, repeatAll,
+                        occurrence) == null) {
                     pause();
                 }
                 final int selected = queue.reconcileTransition(target,
-                        store, automatic, repeatAll);
+                        store, automatic, repeatAll, occurrence);
                 if (selected < 0) {
                     pause();
                     if (!exoPlayerIsNull()) {
@@ -1969,11 +2016,9 @@ public final class Player implements PlaybackListener, Listener {
         }
         final PlayQueue queue = playQueue;
         final PlayQueueItem item = queue.getItem();
-        final boolean localOnly = currentMetadata instanceof OfflineMediaTag
-                || item.getUrl().startsWith(OfflineStore.LOCAL_PREFIX);
         final PlaybackRecovery.Attempt attempt = playbackRecovery.next(item,
                 simpleExoPlayer.getCurrentPosition(), getPlayWhenReady(),
-                recoveryFailure(error), localOnly);
+                recoveryFailure(error), isPlayingOffline());
         if (attempt == null) {
             finishPlaybackRecovery();
             return;
@@ -2154,6 +2199,8 @@ public final class Player implements PlaybackListener, Listener {
         final boolean stoppedBeforeSeek = isStopped();
 
         currentItem = item;
+        // The engine may already be on this item and emit no further transition event.
+        invalidatePlaybackWidget();
         if (switchingItem) {
             recoveryFailed = false;
         }
@@ -2178,8 +2225,11 @@ public final class Player implements PlaybackListener, Listener {
                         + "from=[" + playlistIndex + "], size=[" + playlistSize + "].");
             }
 
-            if (removeThumbnailBeforeSync) {
+            if (removeThumbnailBeforeSync && (currentMetadata == null
+                    || currentMetadata.getServiceId() != item.getServiceId()
+                    || !item.getUrl().equals(currentMetadata.getStreamUrl()))) {
                 // unset the current (now outdated) thumbnail to ensure it is not used during sync
+                cancelThumbnailRequest();
                 onThumbnailLoaded(null);
             }
 
@@ -2566,12 +2616,20 @@ public final class Player implements PlaybackListener, Listener {
 
     @NonNull
     public String getVideoUrlAtCurrentTime() {
+        if (currentMetadata == null || exoPlayerIsNull()) {
+            return "";
+        }
+        final String videoUrl = OfflineLibrary.externalUrl(getVideoUrl()).orElse("");
+        if (videoUrl.isEmpty()) {
+            return "";
+        }
         final long timeSeconds = simpleExoPlayer.getCurrentPosition() / 1000;
-        String videoUrl = getVideoUrl();
-        if (!isLive() && timeSeconds >= 0 && currentMetadata != null
+        if (!isLive() && timeSeconds >= 0
                 && currentMetadata.getServiceId() == YouTube.getServiceId()) {
-            // Timestamp doesn't make sense in a live stream so drop it
-            videoUrl += ("&t=" + timeSeconds);
+            final int fragment = videoUrl.indexOf('#');
+            final String page = fragment < 0 ? videoUrl : videoUrl.substring(0, fragment);
+            return page + (page.contains("?") ? "&t=" : "?t=") + timeSeconds
+                    + videoUrl.substring(page.length());
         }
         return videoUrl;
     }
@@ -3201,7 +3259,11 @@ public final class Player implements PlaybackListener, Listener {
         }
 
         final boolean enableVideo = videoAndSubtitlesEnabled && !listeningMode;
+        final boolean wasAudioOnly = isAudioOnly;
         isAudioOnly = !enableVideo;
+        if (wasAudioOnly != isAudioOnly && videoPlayerSelected()) {
+            invalidatePlaybackWidget();
+        }
 
         final var item = playQueue.getItem();
         final boolean hasPendingRecovery =
@@ -3276,7 +3338,13 @@ public final class Player implements PlaybackListener, Listener {
         playerType = PlayerType.AUDIO;
         isAudioOnly = true;
         initUIsForCurrentPlayerType();
+        // No player intent is sent when the existing video continues in the background.
+        invalidatePlaybackWidget();
         notifyPlaybackUpdateToListeners();
+    }
+
+    private void invalidatePlaybackWidget() {
+        UIs.get(WidgetPlayerUi.class).ifPresent(WidgetPlayerUi::invalidate);
     }
 
     /**
@@ -3457,6 +3525,13 @@ public final class Player implements PlaybackListener, Listener {
 
     public boolean isAudioOnly() {
         return isAudioOnly;
+    }
+
+    /** @return whether the current item is a saved file, including while preparing it */
+    public boolean isPlayingOffline() {
+        final PlayQueueItem item = playQueue == null ? null : playQueue.getItem();
+        return currentMetadata instanceof OfflineMediaTag
+                || (item != null && OfflineStore.isLocalUrl(item.getUrl()));
     }
 
     @NonNull

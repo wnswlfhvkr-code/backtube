@@ -14,6 +14,9 @@ import org.schabi.newpipe.database.playlist.PlaylistStreamEntry;
 import org.schabi.newpipe.ktx.ViewUtils;
 import org.schabi.newpipe.local.LocalItemBuilder;
 import org.schabi.newpipe.local.history.HistoryRecordManager;
+import org.schabi.newpipe.offline.OfflineLibrary;
+import org.schabi.newpipe.offline.OfflineStore;
+import org.schabi.newpipe.offline.OfflineStreamList;
 import org.schabi.newpipe.util.DependentPreferenceHelper;
 import org.schabi.newpipe.util.Localization;
 import org.schabi.newpipe.util.ServiceHelper;
@@ -57,10 +60,12 @@ public class LocalPlaylistStreamItemHolder extends LocalItemHolder {
         }
         final PlaylistStreamEntry item = (PlaylistStreamEntry) localItem;
 
-        itemVideoTitleView.setText(item.getStreamEntity().getTitle());
-        itemAdditionalDetailsView.setText(Localization
-                .concatenateStrings(item.getStreamEntity().getUploader(),
-                        ServiceHelper.getNameOfServiceById(item.getStreamEntity().getServiceId())));
+        final var stream = item.getStreamEntity();
+        itemVideoTitleView.setText(stream.getTitle());
+        itemAdditionalDetailsView.setText(OfflineStore.isLocalUrl(stream.getUrl())
+                ? OfflineStreamList.label(itemBuilder.getContext(), stream.getUrl())
+                : Localization.concatenateStrings(stream.getUploader(),
+                        ServiceHelper.getNameOfServiceById(stream.getServiceId())));
 
         if (item.getStreamEntity().getDuration() > 0) {
             itemDurationView.setText(Localization
@@ -85,7 +90,7 @@ public class LocalPlaylistStreamItemHolder extends LocalItemHolder {
 
         // Default thumbnail is shown on error, while loading and if the url is empty
         CoilHelper.INSTANCE.loadThumbnail(itemThumbnailView,
-                item.getStreamEntity().getThumbnailUrl());
+                OfflineLibrary.isUnavailable(stream.getUrl()) ? null : stream.getThumbnailUrl());
 
         itemView.setOnClickListener(view -> {
             if (itemBuilder.getOnItemSelectedListener() != null) {

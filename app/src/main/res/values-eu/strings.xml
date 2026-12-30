@@ -816,8 +816,6 @@
     <string name="share_playlist_as_youtube_temporary_playlist">Partekatu YouTubeko aldi baterako erreprodukzio-zerrenda gisa</string>
     <string name="migration_info_6_7_title">SoundCloud-eko 50 onenen orrialdea kendu da</string>
     <string name="migration_info_6_7_message">SoundCloud-ek jatorrizko Top 50 zerrendetan eten egin du. Dagokion fitxa kendu da zure orrialde nagusitik.</string>
-    <string name="migration_info_7_8_title">YouTubeko joera konbinatuak kendu dira</string>
-    <string name="migration_info_7_8_message">YouTube-k joera-orrialde konbinatua eten du 2025eko uztailaren 21etik aurrera. NewPipe-k joera-orrialde lehenetsia zuzeneko emankizunekin ordezkatu du.\n\nJoera desberdineko orrialdeak ere hauta ditzakezu \"Ezarpenak &gt; Edukia &gt; Orrialde nagusiaren edukia\" atalean.</string>
     <string name="trending_gaming">Bideojoko joerak</string>
     <string name="trending_podcasts">Podcast joerak</string>
     <string name="trending_movies">Film eta telesail joerak</string>

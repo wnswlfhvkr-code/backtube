@@ -29,6 +29,7 @@ public class CustomBottomSheetBehavior extends BottomSheetBehavior<FrameLayout> 
     private final Rect globalRect = new Rect();
     private final DownwardDrag downwardDrag;
     private boolean startedOnPlaybackButton;
+    private boolean startedOnPlayerVideo;
     private boolean skippingInterception = false;
     private final List<Integer> skipInterceptionOfElements = List.of(
             R.id.detail_content_root_layout, R.id.relatedItemsLayout,
@@ -44,17 +45,26 @@ public class CustomBottomSheetBehavior extends BottomSheetBehavior<FrameLayout> 
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             skippingInterception = false;
             startedOnPlaybackButton = false;
+            startedOnPlayerVideo = false;
             downwardDrag.start(event.getX(), event.getY());
         } else if (event.getActionMasked() == MotionEvent.ACTION_CANCEL
                 || event.getActionMasked() == MotionEvent.ACTION_UP) {
-            final boolean protectedGesture = skippingInterception || startedOnPlaybackButton;
+            final boolean protectedGesture = skippingInterception || startedOnPlaybackButton
+                    || startedOnPlayerVideo;
             skippingInterception = false;
             startedOnPlaybackButton = false;
+            startedOnPlayerVideo = false;
             final boolean intercepted = super.onInterceptTouchEvent(parent, child, event);
             return !protectedGesture && intercepted;
         }
 
-        if (startedOnPlaybackButton
+        // A second finger on the video belongs to its fullscreen gesture. Letting the sheet
+        // intercept the first downward MOVE cancels the player before it can recognize it.
+        if (startedOnPlayerVideo && event.getPointerCount() > 1) {
+            return false;
+        }
+
+        if ((startedOnPlaybackButton || startedOnPlayerVideo)
                 && !downwardDrag.move(event.getX(), event.getY())) {
             return false;
         }
@@ -64,9 +74,7 @@ public class CustomBottomSheetBehavior extends BottomSheetBehavior<FrameLayout> 
             return false;
         }
 
-        // The interception listens for the child view with the id "fragment_player_holder",
-        // so the following two-finger gesture will be triggered only for the player view on
-        // portrait and for the top controls (visible) on landscape.
+        // Keep the previous sheet behavior for two-pointer touches outside the video surface.
         setSkipCollapsed(event.getPointerCount() == 2);
         if (event.getPointerCount() == 2) {
             return super.onInterceptTouchEvent(parent, child, event);
@@ -104,6 +112,15 @@ public class CustomBottomSheetBehavior extends BottomSheetBehavior<FrameLayout> 
                         return false;
                     }
                 }
+            }
+            // Prime the sheet for a short downward flick starting on the video. Keep the
+            // existing seek bar and bottom-control exclusions above this broad video hit box.
+            final View playerVideo = child.findViewById(R.id.playerVideoGestureSurface);
+            if (playerVideo != null && playerVideo.getGlobalVisibleRect(globalRect)
+                    && globalRect.contains((int) event.getRawX(), (int) event.getRawY())) {
+                startedOnPlayerVideo = true;
+                super.onInterceptTouchEvent(parent, child, event);
+                return false;
             }
         }
 

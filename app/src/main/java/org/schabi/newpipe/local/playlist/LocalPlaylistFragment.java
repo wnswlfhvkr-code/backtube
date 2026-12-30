@@ -59,8 +59,8 @@ import org.schabi.newpipe.local.BaseLocalListFragment;
 import org.schabi.newpipe.local.history.HistoryRecordManager;
 import org.schabi.newpipe.offline.OfflineLibrary;
 import org.schabi.newpipe.offline.OfflineStore;
+import org.schabi.newpipe.offline.OfflineStreamList;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
-import org.schabi.newpipe.player.playqueue.SinglePlayQueue;
 import org.schabi.newpipe.util.DeviceUtils;
 import org.schabi.newpipe.util.Localization;
 import org.schabi.newpipe.util.NavigationHelper;
@@ -70,9 +70,7 @@ import org.schabi.newpipe.util.debounce.DebounceSavable;
 import org.schabi.newpipe.util.debounce.DebounceSaver;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
 
-import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -80,7 +78,6 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
-import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
@@ -255,34 +252,22 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
         playlistManager.getPlaylistStreams(playlistId)
                 .onBackpressureLatest()
                 .observeOn(Schedulers.io())
-                .map(streams -> resolveSavedDurations(context, streams))
+                .map(streams -> OfflineStreamList.prepare(context, streams))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(getPlaylistObserver());
-    }
-
-    private static List<PlaylistStreamEntry> resolveSavedDurations(
-            final Context context, final List<PlaylistStreamEntry> streams) {
-        for (final PlaylistStreamEntry entry : streams) {
-            final StreamEntity stream = entry.getStreamEntity();
-            if (stream.getDuration() <= 0
-                    && OfflineStore.isLocalUrl(stream.getUrl())) {
-                try {
-                    final long duration = OfflineLibrary.get(context)
-                            .durationSeconds(stream.getServiceId(), stream.getUrl());
-                    if (duration > 0) {
-                        stream.setDuration(duration);
-                    }
-                } catch (final IOException ignored) {
-                    // Keep this row and its unknown duration if the saved metadata is unavailable.
-                }
-            }
-        }
-        return streams;
     }
 
     ///////////////////////////////////////////////////////////////////////////
     // Fragment Lifecycle - Destruction
     ///////////////////////////////////////////////////////////////////////////
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (itemListAdapter != null && itemListAdapter.refreshSavedRows()) {
+            setStreamCountAndOverallDuration(itemListAdapter.getItemsList());
+        }
+    }
 
     @Override
     public void onPause() {
@@ -425,16 +410,16 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
 
         disposables.add(playlistManager.getPlaylistStreams(playlistId)
             .take(1)
-            .flatMapSingle(playlist -> Single.just(export(
-
-                shareMode,
-                playlist,
-                context
-            )))
+            .observeOn(Schedulers.io())
+            .map(playlist -> export(shareMode, playlist, context))
             .observeOn(AndroidSchedulers.mainThread())
             .subscribe(
                 urlsText -> {
-
+                    if (urlsText.isEmpty()) {
+                        Toast.makeText(context, R.string.offline_no_share_links,
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
                     final String content = shareMode == WITH_TITLES
                         ? context.getString(R.string.share_playlist_content_details,
                                             name,
@@ -826,8 +811,21 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
     // Utils
     //////////////////////////////////////////////////////////////////////////*/
 
-    private PlayQueue getPlayQueueStartingAt(final PlaylistStreamEntry infoItem) {
-        return getPlayQueue(Math.max(itemListAdapter.getItemsList().indexOf(infoItem), 0));
+    private PlayQueue getPlayQueueStartingAt(@Nullable final PlaylistStreamEntry infoItem) {
+        return OfflineStreamList.queue(itemListAdapter == null
+                ? List.of() : itemListAdapter.getItemsList(), infoItem);
+    }
+
+    private void playFromItem(final Context context, final PlaylistStreamEntry item,
+                              final boolean popup) {
+        final PlayQueue queue = getPlayQueueStartingAt(item);
+        if (queue.isEmpty()) {
+            Toast.makeText(context, R.string.offline_no_playable, Toast.LENGTH_SHORT).show();
+        } else if (popup) {
+            NavigationHelper.playOnPopupPlayer(context, queue, true);
+        } else {
+            NavigationHelper.playOnBackgroundPlayer(context, queue, true);
+        }
     }
 
     protected void showInfoItemDialog(final PlaylistStreamEntry item) {
@@ -839,18 +837,21 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
                     new InfoItemDialog.Builder(getActivity(), context, this, infoItem);
 
             // add entries in the middle
-            dialogBuilder.addAllEntries(
-                    StreamDialogDefaultEntry.SET_AS_PLAYLIST_THUMBNAIL,
-                    StreamDialogDefaultEntry.DELETE
-            );
+            if (!OfflineLibrary.isUnavailable(infoItem.getUrl())) {
+                dialogBuilder.addEntry(StreamDialogDefaultEntry.SET_AS_PLAYLIST_THUMBNAIL);
+            }
+            dialogBuilder.addEntry(StreamDialogDefaultEntry.DELETE);
+            if (OfflineStore.isLocalUrl(infoItem.getUrl())) {
+                dialogBuilder.setAction(StreamDialogDefaultEntry.START_HERE_ON_POPUP,
+                        (f, i) -> playFromItem(context, item, true));
+            }
 
             // set custom actions
             // all entries modified below have already been added within the builder
             dialogBuilder
                     .setAction(
                             StreamDialogDefaultEntry.START_HERE_ON_BACKGROUND,
-                            (f, i) -> NavigationHelper.playOnBackgroundPlayer(
-                                    context, getPlayQueueStartingAt(item), true))
+                            (f, i) -> playFromItem(context, item, false))
                     .setAction(
                             StreamDialogDefaultEntry.SET_AS_PLAYLIST_THUMBNAIL,
                             (f, i) ->
@@ -873,20 +874,36 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
 
     private void setStreamCountAndOverallDuration(final ArrayList<LocalItem> itemsList) {
         if (activity != null && headerBinding != null) {
-            final long streamCount = itemsList.size();
-            final long[] durations = itemsList.stream()
-                    .filter(PlaylistStreamEntry.class::isInstance)
-                    .map(PlaylistStreamEntry.class::cast)
-                    .map(PlaylistStreamEntry::getStreamEntity)
-                    .mapToLong(StreamEntity::getDuration)
-                    .toArray();
-            final boolean complete = durations.length == streamCount
-                    && Arrays.stream(durations).allMatch(duration -> duration > 0);
-            final long total = Arrays.stream(durations)
-                    .filter(duration -> duration > 0).sum();
+            int playable = 0;
+            long total = 0;
+            boolean hasSaves = false;
+            boolean complete = true;
+            for (final LocalItem item : itemsList) {
+                if (!(item instanceof PlaylistStreamEntry entry)) {
+                    continue;
+                }
+                final StreamEntity stream = entry.getStreamEntity();
+                hasSaves |= OfflineStore.isLocalUrl(stream.getUrl());
+                if (OfflineLibrary.isUnavailable(stream.getUrl())) {
+                    continue;
+                }
+                playable++;
+                if (stream.getDuration() > 0) {
+                    total += stream.getDuration();
+                } else {
+                    complete = false;
+                }
+            }
+            final String count = hasSaves
+                    ? activity.getString(R.string.offline_playlist_count,
+                            playable, itemsList.size())
+                    : Localization.localizeStreamCount(activity, itemsList.size());
+            if (playable == 0) {
+                headerBinding.playlistStreamCount.setText(count);
+                return;
+            }
             final String duration = Localization.getDurationString(total, complete, true);
-            headerBinding.playlistStreamCount.setText(Localization.concatenateStrings(
-                    Localization.localizeStreamCount(activity, streamCount),
+            headerBinding.playlistStreamCount.setText(Localization.concatenateStrings(count,
                     complete ? duration : activity.getString(
                             R.string.playlist_duration_unknown, duration)));
         }
@@ -894,22 +911,7 @@ public class LocalPlaylistFragment extends BaseLocalListFragment<List<PlaylistSt
 
     @Override
     public PlayQueue getPlayQueue() {
-        return getPlayQueue(0);
-    }
-
-    private PlayQueue getPlayQueue(final int index) {
-        if (itemListAdapter == null) {
-            return new SinglePlayQueue(Collections.emptyList(), 0);
-        }
-
-        final List<LocalItem> infoItems = itemListAdapter.getItemsList();
-        final List<StreamInfoItem> streamInfoItems = new ArrayList<>(infoItems.size());
-        for (final LocalItem item : infoItems) {
-            if (item instanceof PlaylistStreamEntry) {
-                streamInfoItems.add(((PlaylistStreamEntry) item).toStreamInfoItem());
-            }
-        }
-        return new SinglePlayQueue(streamInfoItems, index);
+        return getPlayQueueStartingAt(null);
     }
 
     /**

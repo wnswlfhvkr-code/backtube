@@ -91,6 +91,8 @@ import org.schabi.newpipe.ktx.AnimationType;
 import org.schabi.newpipe.local.dialog.PlaylistDialog;
 import org.schabi.newpipe.local.history.HistoryRecordManager;
 import org.schabi.newpipe.local.playlist.LocalPlaylistFragment;
+import org.schabi.newpipe.offline.OfflineLibrary;
+import org.schabi.newpipe.offline.OfflineStore;
 import org.schabi.newpipe.player.Player;
 import org.schabi.newpipe.player.PlayerIntentType;
 import org.schabi.newpipe.player.PlayerService;
@@ -296,8 +298,7 @@ public final class VideoDetailFragment
 
         final Optional<MainPlayerUi> playerUi = player.UIs().get(MainPlayerUi.class);
         if (!player.videoPlayerSelected() && !playAfterConnect) {
-            if (currentInfo != null
-                    && org.schabi.newpipe.offline.OfflineLibrary.isVideoQueue(playQueue)) {
+            if (currentInfo != null && OfflineLibrary.isVideoQueue(playQueue)) {
                 openMainPlayer();
             }
             return;
@@ -414,11 +415,13 @@ public final class VideoDetailFragment
             currentWorker.dispose();
         }
         restoreDefaultBrightness();
-        PreferenceManager.getDefaultSharedPreferences(requireContext())
-                .edit()
-                .putString(getString(R.string.stream_info_selected_tab_key),
-                        pageAdapter.getItemTitle(binding.viewPager.getCurrentItem()))
-                .apply();
+        final String selectedTab = pageAdapter.getItemTitle(binding.viewPager.getCurrentItem());
+        if (selectedTab != null) {
+            PreferenceManager.getDefaultSharedPreferences(requireContext())
+                    .edit()
+                    .putString(getString(R.string.stream_info_selected_tab_key), selectedTab)
+                    .apply();
+        }
     }
 
     @Override
@@ -582,7 +585,8 @@ public final class VideoDetailFragment
                 sleepTimerDialog.show();
             }
         });
-        binding.detailControlsPopup.setOnClickListener(v -> openPopupPlayer(false));
+        binding.detailControlsPopup.setOnClickListener(makeOnClickListener(info ->
+                openPopupPlayer(false)));
         binding.detailControlsPlaylistAppend.setOnClickListener(makeOnClickListener(info -> {
             if (getFM() != null && currentInfo != null) {
                 final Fragment fragment = getParentFragmentManager().
@@ -608,10 +612,12 @@ public final class VideoDetailFragment
             }
         });
         binding.detailControlsShare.setOnClickListener(makeOnClickListener(info ->
-                ShareUtils.shareText(requireContext(), info.getName(), info.getUrl(),
-                        info.getThumbnails())));
+                OfflineLibrary.externalUrl(info.getUrl()).ifPresent(link ->
+                        ShareUtils.shareText(requireContext(), info.getName(), link,
+                                info.getThumbnails()))));
         binding.detailControlsOpenInBrowser.setOnClickListener(makeOnClickListener(info ->
-                ShareUtils.openUrlInBrowser(requireContext(), info.getUrl())));
+                OfflineLibrary.externalUrl(info.getUrl()).ifPresent(link ->
+                        ShareUtils.openUrlInBrowser(requireContext(), link))));
         binding.detailControlsPlayWithKodi.setOnClickListener(makeOnClickListener(info ->
                 KoreUtils.playWithKore(requireContext(), Uri.parse(info.getUrl()))));
         if (DEBUG) {
@@ -667,8 +673,13 @@ public final class VideoDetailFragment
         binding.detailControlsDownload.setOnLongClickListener(makeOnLongClickListener(info ->
                 NavigationHelper.openDownloads(activity)));
 
-        final View.OnLongClickListener overlayListener = makeOnLongClickListener(info ->
-                openChannel(info.getUploaderUrl(), info.getUploaderName()));
+        final View.OnLongClickListener overlayListener = view -> {
+            if (isLoading.get() || currentInfo == null || isEmpty(currentInfo.getUploaderUrl())) {
+                return false;
+            }
+            openChannel(currentInfo.getUploaderUrl(), currentInfo.getUploaderName());
+            return true;
+        };
         binding.overlayThumbnail.setOnLongClickListener(overlayListener);
         binding.overlayMetadataLayout.setOnLongClickListener(overlayListener);
     }
@@ -693,11 +704,15 @@ public final class VideoDetailFragment
     }
 
     private void toggleTitleAndSecondaryControls() {
-        if (binding.detailSecondaryControlPanel.getVisibility() == View.GONE) {
+        if (binding.detailVideoTitleView.getMaxLines() == 1) {
             binding.detailVideoTitleView.setMaxLines(10);
             animateRotation(binding.detailToggleSecondaryControlsView,
                     VideoPlayerUi.DEFAULT_CONTROLS_DURATION, 180);
-            binding.detailSecondaryControlPanel.setVisibility(View.VISIBLE);
+            if (binding.detailControlsShare.getVisibility() == View.VISIBLE
+                    || binding.detailControlsPlayWithKodi.getVisibility() == View.VISIBLE
+                    || binding.detailControlsCrashThePlayer.getVisibility() == View.VISIBLE) {
+                binding.detailSecondaryControlPanel.setVisibility(View.VISIBLE);
+            }
         } else {
             binding.detailVideoTitleView.setMaxLines(1);
             animateRotation(binding.detailToggleSecondaryControlsView,
@@ -722,11 +737,6 @@ public final class VideoDetailFragment
 
         binding.detailThumbnailRootLayout.requestFocus();
 
-        binding.detailControlsPlayWithKodi.setVisibility(
-                KoreUtils.shouldShowPlayWithKodi(requireContext(), serviceId)
-                        ? View.VISIBLE
-                        : View.GONE
-        );
         binding.detailControlsCrashThePlayer.setVisibility(
                 DEBUG && PreferenceManager.getDefaultSharedPreferences(getContext())
                         .getBoolean(getString(R.string.show_crash_the_player_key), false)
@@ -926,9 +936,8 @@ public final class VideoDetailFragment
     }
 
     private void runWorker(final boolean forceLoad, final boolean addToBackStack) {
-        final boolean savedVideo =
-                org.schabi.newpipe.offline.OfflineLibrary.isVideoQueue(playQueue);
-        if (org.schabi.newpipe.offline.OfflineStore.isLocalUrl(url) && !savedVideo) {
+        final boolean savedVideo = OfflineLibrary.isVideoQueue(playQueue);
+        if (OfflineStore.isLocalUrl(url) && !savedVideo) {
             redirectSavedDetails();
             return;
         }
@@ -987,7 +996,7 @@ public final class VideoDetailFragment
         tabIcons.clear();
         tabContentDescriptions.clear();
 
-        if (org.schabi.newpipe.offline.OfflineStore.isLocalUrl(url)) {
+        if (OfflineStore.isLocalUrl(url)) {
             binding.viewPager.setVisibility(View.GONE);
             binding.tabLayout.setVisibility(View.GONE);
             if (binding.relatedItemsLayout != null) {
@@ -1051,7 +1060,7 @@ public final class VideoDetailFragment
     }
 
     private void updateTabs(@NonNull final StreamInfo info) {
-        if (org.schabi.newpipe.offline.OfflineStore.isLocalUrl(info.getUrl())) {
+        if (OfflineStore.isLocalUrl(info.getUrl())) {
             return;
         }
         if (showRelatedItems) {
@@ -1221,7 +1230,7 @@ public final class VideoDetailFragment
             onScreenRotationButtonClicked();
         }
 
-        if (!org.schabi.newpipe.offline.OfflineStore.isLocalUrl(url)
+        if (!OfflineStore.isLocalUrl(url)
                 && PreferenceManager.getDefaultSharedPreferences(activity)
                 .getBoolean(this.getString(R.string.use_external_video_player_key), false)) {
             showExternalVideoPlaybackDialog();
@@ -1380,6 +1389,10 @@ public final class VideoDetailFragment
     }
 
     private void tryAddVideoPlayerView() {
+        if (lastPanelError != null && isPlayerAvailable()
+                && !isActivePlayerForShownDetail()) {
+            return;
+        }
         if (isPlayerAvailable() && getView() != null) {
             // Setup the surface view height, so that it fits the video correctly; this is done also
             // here, and not only in the Handler, to avoid a choppy fullscreen rotation animation.
@@ -1389,7 +1402,8 @@ public final class VideoDetailFragment
         // do all the null checks in the posted lambda, too, since the player, the binding and the
         // view could be set or unset before the lambda gets executed on the next main thread cycle
         new Handler(Looper.getMainLooper()).post(() -> {
-            if (!isPlayerAvailable() || getView() == null) {
+            if (!isPlayerAvailable() || getView() == null
+                    || (lastPanelError != null && !isActivePlayerForShownDetail())) {
                 return;
             }
 
@@ -1414,6 +1428,29 @@ public final class VideoDetailFragment
         if (player != null) {
             player.UIs().get(VideoPlayerUi.class).ifPresent(VideoPlayerUi::removeViewFromParent);
         }
+    }
+
+    private boolean isActivePlayerForShownDetail() {
+        if (!isPlayerAvailable() || player.getPlayQueue() == null
+                || player.getPlayQueue().getItem() == null) {
+            return true; // No active item identity to compare yet.
+        }
+        final PlayQueueItem item = player.getPlayQueue().getItem();
+        return item.getServiceId() == serviceId && (Objects.equals(item.getUrl(), url)
+                || (selectionPending && isSelectedItem(item.getServiceId(), item.getUrl())));
+    }
+
+    private void detachUnrelatedPlayerView() {
+        if (binding == null || !isPlayerAvailable() || isActivePlayerForShownDetail()) {
+            return;
+        }
+        // The previous item may keep playing in the service and notification. Only remove its
+        // video surface from this detail view, where it would be misidentified as the failed item.
+        player.UIs().get(MainPlayerUi.class).ifPresent(ui -> {
+            if (ui.getBinding().getRoot().getParent() == binding.playerPlaceholder) {
+                ui.removeViewFromParent();
+            }
+        });
     }
 
     private void makeDefaultHeightForVideoPlaceholder() {
@@ -1487,6 +1524,16 @@ public final class VideoDetailFragment
 
     private void showContent() {
         binding.detailContentRootHiding.setVisibility(View.VISIBLE);
+        if (isPlayerAvailable() && player.videoPlayerSelected()
+                && isActivePlayerForShownDetail()) {
+            // A failed selection may have detached the previous video's surface without
+            // stopping playback. Reopen that surface when its own detail is shown again.
+            player.UIs().get(MainPlayerUi.class).ifPresent(ui -> {
+                if (ui.getBinding().getRoot().getParent() == null) {
+                    tryAddVideoPlayerView();
+                }
+            });
+        }
     }
 
     protected void setInitialData(final int newServiceId,
@@ -1521,6 +1568,7 @@ public final class VideoDetailFragment
     @Override
     public void handleError() {
         super.handleError();
+        detachUnrelatedPlayerView();
         setErrorImage(R.drawable.not_available_monkey);
 
         if (binding.relatedItemsLayout != null) { // hide related streams for tablets
@@ -1617,7 +1665,7 @@ public final class VideoDetailFragment
 
         if (binding.relatedItemsLayout != null) {
             if (showRelatedItems
-                    && !org.schabi.newpipe.offline.OfflineStore.isLocalUrl(url)) {
+                    && !OfflineStore.isLocalUrl(url)) {
                 binding.relatedItemsLayout.setVisibility(
                         isFullscreen() ? View.GONE : View.INVISIBLE);
             } else {
@@ -1645,6 +1693,7 @@ public final class VideoDetailFragment
         }
         currentInfo = info;
         setInitialData(info.getServiceId(), info.getOriginalUrl(), info.getName(), playQueue);
+        final boolean local = OfflineStore.isLocalUrl(info.getUrl());
 
         updateTabs(info);
 
@@ -1656,8 +1705,15 @@ public final class VideoDetailFragment
         if (!isEmpty(info.getSubChannelName())) {
             displayBothUploaderAndSubChannel(info);
         } else {
-            displayUploaderAsSubChannel(info);
+            displayUploaderAsSubChannel(info, local);
         }
+        final boolean hasChannel = !local && (!isEmpty(info.getUploaderUrl())
+                || !isEmpty(info.getSubChannelUrl()));
+        binding.detailUploaderRootLayout.setClickable(hasChannel);
+        binding.detailUploaderRootLayout.setFocusable(hasChannel);
+        binding.detailUploaderRootLayout.setLongClickable(hasChannel
+                && !isEmpty(info.getSubChannelUrl()) && !isEmpty(info.getUploaderUrl()));
+        binding.detailsPanel.setVisibility(local ? View.GONE : View.VISIBLE);
 
         if (info.getViewCount() >= 0) {
             if (info.getStreamType().equals(StreamType.AUDIO_LIVE_STREAM)) {
@@ -1720,6 +1776,7 @@ public final class VideoDetailFragment
         }
 
         binding.detailTitleRootLayout.setClickable(true);
+        binding.detailVideoTitleView.setMaxLines(1);
         binding.detailToggleSecondaryControlsView.setRotation(0);
         binding.detailToggleSecondaryControlsView.setVisibility(View.VISIBLE);
         binding.detailSecondaryControlPanel.setVisibility(View.GONE);
@@ -1750,21 +1807,26 @@ public final class VideoDetailFragment
             }
         }
 
-        final boolean local = org.schabi.newpipe.offline.OfflineStore.isLocalUrl(info.getUrl());
+        final boolean hasLink = OfflineLibrary.externalUrl(info.getUrl()).isPresent();
+        binding.detailControlsShare.setVisibility(hasLink ? View.VISIBLE : View.GONE);
+        binding.detailControlsOpenInBrowser.setVisibility(hasLink ? View.VISIBLE : View.GONE);
+        binding.detailControlsPlayWithKodi.setVisibility(!local
+                && KoreUtils.shouldShowPlayWithKodi(requireContext(), info.getServiceId())
+                ? View.VISIBLE : View.GONE);
         final boolean canDownload = !local && !StreamTypeUtil.isLiveStream(info.getStreamType());
         binding.detailControlsDownload.setVisibility(canDownload ? View.VISIBLE : View.GONE);
         binding.detailControlsOfflineSave.setVisibility(canDownload ? View.VISIBLE : View.GONE);
 
-        final boolean noVideoStreams =
-                !(local && info.getStreamType() == StreamType.VIDEO_STREAM)
-                        && info.getVideoStreams().isEmpty() && info.getVideoOnlyStreams().isEmpty();
-        binding.detailControlsPopup.setVisibility(
-                local || noVideoStreams ? View.GONE : View.VISIBLE);
+        // Saved video is a single local file with no list of remote stream variants.
+        final boolean hasVideo = local ? info.getStreamType() == StreamType.VIDEO_STREAM
+                : !info.getVideoStreams().isEmpty() || !info.getVideoOnlyStreams().isEmpty();
+        // A saved queue can start with audio and continue with video in the same popup.
+        binding.detailControlsPopup.setVisibility(local || hasVideo ? View.VISIBLE : View.GONE);
         binding.detailThumbnailPlayButton.setImageResource(
-                noVideoStreams ? R.drawable.ic_headset_shadow : R.drawable.ic_play_arrow_shadow);
+                hasVideo ? R.drawable.ic_play_arrow_shadow : R.drawable.ic_headset_shadow);
     }
 
-    private void displayUploaderAsSubChannel(final StreamInfo info) {
+    private void displayUploaderAsSubChannel(final StreamInfo info, final boolean local) {
         binding.detailSubChannelTextView.setText(info.getUploaderName());
         binding.detailSubChannelTextView.setVisibility(View.VISIBLE);
         binding.detailSubChannelTextView.setSelected(true);
@@ -1777,9 +1839,11 @@ public final class VideoDetailFragment
             binding.detailUploaderTextView.setVisibility(View.GONE);
         }
 
-        CoilHelper.INSTANCE.loadAvatar(binding.detailSubChannelThumbnailView,
-                info.getUploaderAvatars());
-        binding.detailSubChannelThumbnailView.setVisibility(View.VISIBLE);
+        if (!local) {
+            CoilHelper.INSTANCE.loadAvatar(binding.detailSubChannelThumbnailView,
+                    info.getUploaderAvatars());
+            binding.detailSubChannelThumbnailView.setVisibility(View.VISIBLE);
+        }
         binding.detailUploaderThumbnailView.setVisibility(View.GONE);
     }
 
@@ -1869,10 +1933,18 @@ public final class VideoDetailFragment
     private void checkUpdateProgressInfo(@NonNull final StreamInfo info) {
         if (positionSubscriber != null) {
             positionSubscriber.dispose();
+            positionSubscriber = null;
         }
         if (!getResumePlaybackEnabled(activity)) {
             binding.positionView.setVisibility(View.GONE);
             binding.detailPositionView.setVisibility(View.GONE);
+            return;
+        }
+        // The open file can be ahead of the history record after a paused seek.
+        if (isCurrentSavedSource() && url.equals(info.getUrl())
+                && player.getExoPlayer().getDuration() > 0) {
+            updatePlaybackProgress(player.getExoPlayer().getCurrentPosition(),
+                    player.getExoPlayer().getDuration());
             return;
         }
         final HistoryRecordManager recordManager = new HistoryRecordManager(requireContext());
@@ -1889,6 +1961,11 @@ public final class VideoDetailFragment
                     binding.positionView.setVisibility(View.GONE);
                     binding.detailPositionView.setVisibility(View.GONE);
                 });
+    }
+
+    private boolean isCurrentSavedSource() {
+        return OfflineStore.isLocalUrl(url) && player != null && !player.isStopped()
+                && url.equals(player.getVideoUrl());
     }
 
     private void updatePlaybackProgress(final long progress, final long duration) {
@@ -1908,7 +1985,7 @@ public final class VideoDetailFragment
             binding.positionView.setProgress(progressSeconds);
         }
         final String position = Localization.getDurationString(progressSeconds);
-        if (position != binding.detailPositionView.getText()) {
+        if (!Objects.equals(position, binding.detailPositionView.getText())) {
             binding.detailPositionView.setText(position);
         }
         if (binding.positionView.getVisibility() != View.VISIBLE) {
@@ -2018,14 +2095,27 @@ public final class VideoDetailFragment
         if (currentInfo != null) {
             refreshRelatedItems(currentInfo);
         }
-        // Progress updates every second even if media is paused. It's useless until playing
-        if (!player.isPlaying() || playQueue == null) {
+        if (binding == null || player == null || playQueue == null) {
             return;
         }
-
-        if (player.getPlayQueue().getItem().getUrl().equals(url)) {
-            updatePlaybackProgress(currentProgress, duration);
+        final PlayQueue queue = player.getPlayQueue();
+        final PlayQueueItem item = queue == null ? null : queue.getItem();
+        if (item == null || !item.getUrl().equals(url)) {
+            return;
         }
+        if (OfflineStore.isLocalUrl(url)) {
+            if (duration <= 0 || !isCurrentSavedSource()) {
+                return;
+            }
+            // A late history lookup must not overwrite the live position behind the popup.
+            if (positionSubscriber != null) {
+                positionSubscriber.dispose();
+                positionSubscriber = null;
+            }
+        } else if (!player.isPlaying()) {
+            return;
+        }
+        updatePlaybackProgress(currentProgress, duration);
     }
 
     @Override
@@ -2041,12 +2131,12 @@ public final class VideoDetailFragment
             pendingSelectionQueue = null;
             pendingMainSelectionPlayer = null;
         }
-        if (org.schabi.newpipe.offline.OfflineStore.isLocalUrl(info.getUrl())
-                && !org.schabi.newpipe.offline.OfflineLibrary.isVideoQueue(queue)) {
+        if (OfflineStore.isLocalUrl(info.getUrl())
+                && !OfflineLibrary.isVideoQueue(queue)) {
             if (queue.equalStreams(playQueue)) {
                 updateOverlayData(info.getName(), info.getUploaderName(), info.getThumbnails());
             }
-            if (org.schabi.newpipe.offline.OfflineStore.isLocalUrl(url)) {
+            if (OfflineStore.isLocalUrl(url)) {
                 redirectSavedDetails();
             }
             return;
@@ -2071,7 +2161,7 @@ public final class VideoDetailFragment
                 && info.getUrl().equals(currentInfo.getUrl())) {
             currentInfo = info;
             if (binding != null
-                    && org.schabi.newpipe.offline.OfflineStore.isLocalUrl(info.getUrl())) {
+                    && OfflineStore.isLocalUrl(info.getUrl())) {
                 CoilHelper.INSTANCE.loadDetailsThumbnail(binding.detailThumbnailImageView,
                         info.getThumbnails());
             }
@@ -2105,7 +2195,7 @@ public final class VideoDetailFragment
     }
 
     private void refreshRelatedItems(final StreamInfo info) {
-        if (org.schabi.newpipe.offline.OfflineStore.isLocalUrl(info.getUrl())
+        if (OfflineStore.isLocalUrl(info.getUrl())
                 || !showRelatedItems || !isPlayerAndPlayerServiceAvailable()) {
             return;
         }
@@ -2158,7 +2248,7 @@ public final class VideoDetailFragment
 
         if (binding.relatedItemsLayout != null) {
             if (showRelatedItems
-                    && !org.schabi.newpipe.offline.OfflineStore.isLocalUrl(url)) {
+                    && !OfflineStore.isLocalUrl(url)) {
                 binding.relatedItemsLayout.setVisibility(fullscreen ? View.GONE : View.VISIBLE);
             } else {
                 binding.relatedItemsLayout.setVisibility(View.GONE);
@@ -2167,6 +2257,35 @@ public final class VideoDetailFragment
         scrollToTop();
 
         tryAddVideoPlayerView();
+    }
+
+    @Override
+    public void onFullscreenSwipe(final boolean enterFullscreen) {
+        if (activity == null || binding == null || bottomSheetBehavior == null
+                || !isPlayerAndPlayerServiceAvailable()) {
+            return;
+        }
+        final MainPlayerUi playerUi = player.UIs().get(MainPlayerUi.class).orElse(null);
+        if (playerUi == null) {
+            return;
+        }
+        if (enterFullscreen) {
+            if (bottomSheetState != BottomSheetBehavior.STATE_EXPANDED
+                    || DeviceUtils.isLandscape(activity) || playerUi.isFullscreen()) {
+                return;
+            }
+            playerUi.toggleFullscreen();
+            activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        } else {
+            if (!DeviceUtils.isLandscape(activity) || !playerUi.isFullscreen()) {
+                return;
+            }
+            playerUi.toggleFullscreen();
+            // Save the mini-player state before rotation recreates the fragment.
+            updateBottomSheetState(BottomSheetBehavior.STATE_COLLAPSED);
+            bottomSheetBehavior.setState(BottomSheetBehavior.STATE_COLLAPSED);
+            activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        }
     }
 
     @Override

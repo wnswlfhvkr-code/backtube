@@ -13,6 +13,8 @@ import androidx.fragment.app.FragmentManager;
 import org.schabi.newpipe.database.stream.model.StreamEntity;
 import org.schabi.newpipe.download.DownloadDialog;
 import org.schabi.newpipe.local.dialog.PlaylistDialog;
+import org.schabi.newpipe.offline.OfflineLibrary;
+import org.schabi.newpipe.offline.OfflineStore;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
 import org.schabi.newpipe.player.playqueue.PlayQueueItem;
 import org.schabi.newpipe.util.NavigationHelper;
@@ -36,6 +38,14 @@ public final class QueueItemMenuUtil {
         final PopupMenu popupMenu = new PopupMenu(themeWrapper, view);
         popupMenu.inflate(R.menu.menu_play_queue_item);
 
+        final var link = OfflineLibrary.externalUrl(item.getUrl());
+        popupMenu.getMenu().findItem(R.id.menu_item_share).setVisible(link.isPresent());
+        if (OfflineStore.isLocalUrl(item.getUrl())) {
+            popupMenu.getMenu().findItem(R.id.menu_item_details)
+                    .setTitle(R.string.offline_open_list);
+            popupMenu.getMenu().findItem(R.id.menu_item_channel_details).setVisible(false);
+            popupMenu.getMenu().findItem(R.id.menu_item_download).setVisible(false);
+        }
         if (hideDetails) {
             popupMenu.getMenu().findItem(R.id.menu_item_details).setVisible(false);
         }
@@ -74,8 +84,8 @@ public final class QueueItemMenuUtil {
                         ));
                 return true;
             } else if (itemId == R.id.menu_item_share) {
-                shareText(context, item.getTitle(), item.getUrl(),
-                        item.getThumbnails());
+                link.ifPresent(url -> shareText(context, item.getTitle(), url,
+                        item.getThumbnails()));
                 return true;
             } else if (itemId == R.id.menu_item_download) {
                 fetchStreamInfoAndSaveToDatabase(context, item.getServiceId(), item.getUrl(),

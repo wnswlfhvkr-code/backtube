@@ -53,6 +53,7 @@ import org.schabi.newpipe.fragments.list.channel.ChannelFragment;
 import org.schabi.newpipe.fragments.list.comments.CommentRepliesFragment;
 import org.schabi.newpipe.fragments.list.kiosk.KioskFragment;
 import org.schabi.newpipe.fragments.list.playlist.PlaylistFragment;
+import org.schabi.newpipe.fragments.list.popular.PopularVideosFragment;
 import org.schabi.newpipe.fragments.list.search.SearchFragment;
 import org.schabi.newpipe.local.bookmark.BookmarkFragment;
 import org.schabi.newpipe.local.feed.FeedFragment;
@@ -75,6 +76,7 @@ import org.schabi.newpipe.player.helper.PlayerHolder;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
 import org.schabi.newpipe.player.playqueue.PlayQueueItem;
 import org.schabi.newpipe.settings.SettingsActivity;
+import org.schabi.newpipe.settings.tabs.KioskMenu;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
 
 import java.util.List;
@@ -633,8 +635,24 @@ public final class NavigationHelper {
                 .commit();
     }
 
+    public static void openPopularVideos(final FragmentManager fragmentManager) {
+        final Fragment current = fragmentManager.findFragmentById(R.id.fragment_holder);
+        if (current instanceof PopularVideosFragment
+                || (current instanceof MainFragment home && home.selectPopularVideos())) {
+            return;
+        }
+        defaultTransaction(fragmentManager)
+                .replace(R.id.fragment_holder, new PopularVideosFragment())
+                .addToBackStack(null)
+                .commit();
+    }
+
     public static void openKioskFragment(final FragmentManager fragmentManager, final int serviceId,
                                          final String kioskId) throws ExtractionException {
+        if (KioskMenu.isYoutubeChart(serviceId, kioskId)) {
+            openPopularVideos(fragmentManager);
+            return;
+        }
         defaultTransaction(fragmentManager)
                 .replace(R.id.fragment_holder, KioskFragment.getInstance(serviceId, kioskId))
                 .addToBackStack(null)

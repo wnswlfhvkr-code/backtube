@@ -35,7 +35,6 @@ import org.schabi.newpipe.settings.preferencesearch.PreferenceSearchResultListen
 import org.schabi.newpipe.settings.preferencesearch.PreferenceSearcher;
 import org.schabi.newpipe.util.DeviceUtils;
 import org.schabi.newpipe.util.KeyboardUtil;
-import org.schabi.newpipe.util.ReleaseVersionUtil;
 import org.schabi.newpipe.util.ThemeHelper;
 import org.schabi.newpipe.views.FocusOverlayView;
 
@@ -111,6 +110,9 @@ public class SettingsActivity extends AppCompatActivity implements
             getSupportFragmentManager().beginTransaction()
                     .replace(R.id.settings_fragment_holder, new MainSettingsFragment())
                     .commit();
+            if (getIntent().getBooleanExtra(UpdateSettingsFragment.CHECK_NOW, false)) {
+                showSettingsFragment(UpdateSettingsFragment.fromNotification());
+            }
         }
 
         if (DeviceUtils.isTv(this)) {
@@ -260,13 +262,6 @@ public class SettingsActivity extends AppCompatActivity implements
      * be found when searching inside a release.
      */
     private void ensureSearchRepresentsApplicationState() {
-        // Check if the update settings are available
-        if (!ReleaseVersionUtil.INSTANCE.isReleaseApk()) {
-            SettingsResourceRegistry.getInstance()
-                    .getEntryByPreferencesResId(R.xml.update_settings)
-                    .setSearchable(false);
-        }
-
         // Hide debug preferences in RELEASE build variant
         if (DEBUG) {
             SettingsResourceRegistry.getInstance()

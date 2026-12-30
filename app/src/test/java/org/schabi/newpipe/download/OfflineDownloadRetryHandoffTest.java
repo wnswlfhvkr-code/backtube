@@ -15,6 +15,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
+import org.schabi.newpipe.offline.OfflineTestStorage;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.databinding.DownloadDialogBinding;
 import org.schabi.newpipe.extractor.MediaFormat;
@@ -235,7 +236,7 @@ public class OfflineDownloadRetryHandoffTest {
     private Context mockContext() {
         final Context context = mock(Context.class);
         when(context.getApplicationContext()).thenReturn(context);
-        when(context.getFilesDir()).thenReturn(temporary.getRoot());
+        OfflineTestStorage.attachTo(context, temporary.getRoot());
         when(context.getString(anyInt())).thenReturn("Generated");
         final android.content.res.Resources resources = mock(android.content.res.Resources.class);
         when(context.getResources()).thenReturn(resources);

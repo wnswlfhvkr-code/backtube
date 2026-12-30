@@ -56,6 +56,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 public final class PlayerHelper {
+    public static final float DEFAULT_VIDEO_ASPECT_RATIO = 16.0f / 9.0f;
     private static final FormattersProvider FORMATTERS_PROVIDER = new FormattersProvider();
 
     @Retention(SOURCE)
@@ -453,7 +454,7 @@ public final class PlayerHelper {
     }
 
     public static float getMinimumVideoHeight(final float width) {
-        return width / (16.0f / 9.0f); // Respect the 16:9 ratio that most videos have
+        return width / DEFAULT_VIDEO_ASPECT_RATIO;
     }
 
     public static int retrieveSeekDurationFromPreferences(final Player player) {

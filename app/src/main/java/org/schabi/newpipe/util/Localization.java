@@ -417,12 +417,25 @@ public final class Localization {
         final SharedPreferences sp = PreferenceManager.getDefaultSharedPreferences(context);
         final String defaultKey = context.getString(R.string.default_localization_key);
         final String languageCode = sp.getString(context.getString(prefKey), defaultKey);
+        return resolvePreferredContentLocale(languageCode, defaultKey, Locale.getDefault());
+    }
 
-        if (languageCode.equals(defaultKey)) {
-            return Locale.getDefault();
-        } else {
-            return Locale.forLanguageTag(languageCode);
+    // Refresh extractor requests when the app or content language changes during this process.
+    public static void synchronizeExtractorLocalization(@NonNull final Context context) {
+        final var preferred = getPreferredLocalization(context);
+        final var country = getPreferredContentCountry(context);
+        if (!preferred.equals(org.schabi.newpipe.extractor.NewPipe.getPreferredLocalization())
+                || !country.equals(
+                        org.schabi.newpipe.extractor.NewPipe.getPreferredContentCountry())) {
+            InfoCache.getInstance().clearCache();
+            org.schabi.newpipe.extractor.NewPipe.setupLocalization(preferred, country);
         }
+    }
+
+    static Locale resolvePreferredContentLocale(final String languageCode,
+                                                final String defaultKey,
+                                                final Locale systemLocale) {
+        return defaultKey.equals(languageCode) ? systemLocale : Locale.forLanguageTag(languageCode);
     }
 
     private static double round(final double value, final int scale) {

@@ -1,8 +1,14 @@
 package org.schabi.newpipe.offline;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import android.content.Context;
@@ -32,7 +38,7 @@ public class OfflineSelectedQueueTest {
         resetLibrary();
         final Context context = mock(Context.class);
         when(context.getApplicationContext()).thenReturn(context);
-        when(context.getFilesDir()).thenReturn(temporary.getRoot());
+        OfflineTestStorage.attachTo(context, temporary.getRoot());
         when(context.getString(R.string.offline_saved_copy)).thenReturn("Saved copy");
         library = OfflineLibrary.get(context);
         first = save("First");
@@ -85,6 +91,42 @@ public class OfflineSelectedQueueTest {
         selected.pruneUnavailable(library.store(), true);
         assertEquals(List.of(third.localUrl()), urls(selected));
         assertEquals(List.of(second.localUrl(), third.localUrl()), urls(library.queueAll()));
+    }
+
+    @Test public void readingOneIdentityDoesNotRescanTheWholeShelf() throws Exception {
+        final OfflineStore store = spy(library.store());
+        assertEquals(first, store.get(first.id));
+        assertEquals(second, store.find(second.serviceId, second.localUrl()));
+        assertTrue(store.file(third).delete());
+        assertNull(store.find(third.serviceId, third.localUrl()));
+        assertEquals(OfflineStore.State.FAILED, store.get(third.id).state);
+        verify(store, never()).refresh();
+    }
+
+    @Test public void mediaMetadataIsReadWithoutBlockingTheStore() throws Exception {
+        final OfflineStore store = library.store();
+        try (var metadata = mockStatic(OfflineMediaDuration.class)) {
+            metadata.when(() -> OfflineMediaDuration.readSeconds(store.file(first)))
+                    .thenAnswer(call -> {
+                        assertFalse("decoder held shelf lock", Thread.holdsLock(store));
+                        return 81L;
+                    });
+            assertEquals(81L, library.queueAll().getItem().getDuration());
+        }
+    }
+
+    @Test public void queueDropsEarlierDeletionWhileLaterMetadataIsRead() throws Exception {
+        final OfflineStore store = library.store();
+        try (var metadata = mockStatic(OfflineMediaDuration.class)) {
+            metadata.when(() -> OfflineMediaDuration.readSeconds(store.file(second)))
+                    .thenAnswer(call -> {
+                        store.delete(first.id);
+                        return 82L;
+                    });
+            final OfflinePlayQueue queue = library.queueAll();
+            assertEquals(List.of(second.localUrl(), third.localUrl()), urls(queue));
+            assertEquals(82L, queue.getItem().getDuration());
+        }
     }
 
     private OfflineStore.Entry save(final String title) throws Exception {

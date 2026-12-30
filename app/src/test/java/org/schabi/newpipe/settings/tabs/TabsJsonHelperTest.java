@@ -38,9 +38,54 @@ public class TabsJsonHelperTest {
     public void testDefaultTabsStartWithHistoryAndPlaylistBookmarks() {
         final List<Tab> defaultTabs = TabsJsonHelper.getDefaultTabs();
 
-        assertEquals(2, defaultTabs.size());
+        assertEquals(3, defaultTabs.size());
         assertTrue(defaultTabs.get(0) instanceof Tab.HistoryTab);
         assertTrue(defaultTabs.get(1) instanceof Tab.BookmarksTab);
+        assertEquals(10, defaultTabs.get(2).getTabId());
+    }
+
+    @Test
+    public void importedYoutubeChartsBecomeOneTabAtTheFirstPosition() throws Exception {
+        final String original = "{\"tabs\":["
+                + "{\"tab_id\":3},"
+                + "{\"tab_id\":5,\"service_id\":0,\"kiosk_id\":\"trending_gaming\"},"
+                + "{\"tab_id\":5,\"service_id\":3,\"kiosk_id\":\"Trending\"},"
+                + "{\"tab_id\":5,\"service_id\":0,\"kiosk_id\":\"Trending\"},"
+                + "{\"tab_id\":5,\"service_id\":0,\"kiosk_id\":\"live\"},"
+                + "{\"tab_id\":10},{\"tab_id\":4},{\"tab_id\":10}]}";
+        final List<Tab> tabs = TabsJsonHelper.getTabsFromJson(original);
+        assertEquals(5, tabs.size());
+        assertEquals(new Tab.BookmarksTab(), tabs.get(0));
+        assertEquals(10, tabs.get(1).getTabId());
+        assertEquals(new Tab.KioskTab(3, "Trending"), tabs.get(2));
+        assertEquals(new Tab.KioskTab(0, "live"), tabs.get(3));
+        assertEquals(new Tab.HistoryTab(), tabs.get(4));
+        assertEquals(tabs, TabsJsonHelper.getTabsFromJson(TabsJsonHelper.getJsonToSave(tabs)));
+    }
+
+    @Test
+    public void allFormerYoutubeChartsRoundTripAsPopularVideosOnly() throws Exception {
+        for (final String id : List.of("Trending", "trending_music", "trending_gaming",
+                "trending_movies_and_shows", "trending_podcasts_episodes")) {
+            final Tab.KioskTab old = new Tab.KioskTab(0, id);
+            final String saved = TabsJsonHelper.getJsonToSave(List.of(old, old));
+            final List<Tab> loaded = TabsJsonHelper.getTabsFromJson(saved);
+            assertEquals(id, 1, loaded.size());
+            assertEquals(id, 10, loaded.get(0).getTabId());
+            assertEquals(TabsJsonHelper.getJsonToSave(loaded), saved);
+        }
+    }
+
+    @Test
+    public void manualLayoutAndNonYoutubeServicesAreUntouched() throws Exception {
+        final List<Tab> custom = List.of(new Tab.KioskTab(3, "Trending"),
+                new Tab.ChannelTab(2, "https://fixture.invalid/channel", "Channel"),
+                new Tab.DefaultKioskTab(), new Tab.PlaylistTab(3_000_000_000L, "Saved"),
+                new Tab.KioskTab(0, "live"), new Tab.KioskTab(1, "trending_music"));
+        assertEquals(custom, TabsJsonHelper.getTabsFromJson(TabsJsonHelper.getJsonToSave(custom)));
+        final List<Tab> afterRemoval = List.of(new Tab.HistoryTab(), new Tab.BookmarksTab());
+        assertEquals(afterRemoval,
+                TabsJsonHelper.getTabsFromJson(TabsJsonHelper.getJsonToSave(afterRemoval)));
     }
 
     @Test

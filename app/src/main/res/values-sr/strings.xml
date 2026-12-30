@@ -849,8 +849,6 @@
     <string name="account_terminated_service_provides_reason">Налог је укинут\n\n%1$s наводи овај разлог: %2$s</string>
     <string name="migration_info_6_7_title">Страница SoundCloud Top 50 је уклоњена</string>
     <string name="migration_info_6_7_message">SoundCloud је укинуо оригиналне топ 50 листе. Одговарајућа картица је уклоњена са ваше главне странице.</string>
-    <string name="migration_info_7_8_title">Уклоњен је комбиновану страницу у тренду на YouTube-у</string>
-    <string name="migration_info_7_8_message">YouTube је укинуо комбиновану страницу у тренду од 21. јула 2025. NewPipe је заменио подразумевану страницу у тренду са страницом уживо у тренду.\n\nТакође можете одабрати различите странице у тренду у „Подешавања &gt; Садржај &gt; Садржај главне странице“.</string>
     <string name="trending_gaming">Игре у тренду</string>
     <string name="trending_podcasts">Подкасти у тренду</string>
     <string name="trending_movies">Филмови и серије у тренду</string>

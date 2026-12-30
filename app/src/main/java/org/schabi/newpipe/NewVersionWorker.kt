@@ -2,185 +2,101 @@ package org.schabi.newpipe
 
 import android.content.Context
 import android.content.Intent
-import android.util.Log
-import android.widget.Toast
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.PendingIntentCompat
-import androidx.core.content.ContextCompat
 import androidx.core.content.edit
-import androidx.core.net.toUri
 import androidx.preference.PreferenceManager
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
-import androidx.work.workDataOf
-import com.grack.nanojson.JsonParser
-import com.grack.nanojson.JsonParserException
 import java.io.IOException
-import org.schabi.newpipe.extractor.downloader.Response
-import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import org.schabi.newpipe.settings.SettingsActivity
+import org.schabi.newpipe.settings.UpdateSettingsFragment
+import org.schabi.newpipe.updates.UpdateChannel
+import org.schabi.newpipe.updates.UpdateClient
 import org.schabi.newpipe.util.ReleaseVersionUtil
 
-class NewVersionWorker(
-    context: Context,
-    workerParams: WorkerParameters
-) : Worker(context, workerParams) {
-
-    /**
-     * Method to compare the current and latest available app version.
-     * If a newer version is available, we show the update notification.
-     *
-     * @param versionName    Name of new version
-     * @param apkLocationUrl Url with the new apk
-     * @param versionCode    Code of new version
-     */
-    private fun compareAppVersionAndShowNotification(
-        versionName: String,
-        apkLocationUrl: String?,
-        versionCode: Int
-    ) {
-        if (BuildConfig.VERSION_CODE >= versionCode) {
-            if (inputData.getBoolean(IS_MANUAL, false)) {
-                // Show toast stating that the app is up-to-date if the update check was manual.
-                ContextCompat.getMainExecutor(applicationContext).execute {
-                    Toast.makeText(
-                        applicationContext,
-                        R.string.app_update_unavailable_toast,
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-            return
-        }
-
-        // A pending intent to open the apk location url in the browser.
-        val intent = Intent(Intent.ACTION_VIEW, apkLocationUrl?.toUri())
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val pendingIntent = PendingIntentCompat.getActivity(
-            applicationContext,
-            0,
-            intent,
-            0,
-            false
-        )
-        val channelId = applicationContext.getString(R.string.app_update_notification_channel_id)
-        val notificationBuilder = NotificationCompat.Builder(applicationContext, channelId)
-            .setSmallIcon(R.drawable.ic_newpipe_update)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
-            .setContentTitle(
-                applicationContext.getString(R.string.app_update_available_notification_title)
-            )
-            .setContentText(
-                applicationContext.getString(
-                    R.string.app_update_available_notification_text,
-                    versionName
-                )
-            )
-
-        val notificationManager = NotificationManagerCompat.from(applicationContext)
-        if (notificationManager.areNotificationsEnabled()) {
-            notificationManager.notify(2000, notificationBuilder.build())
-        }
-    }
-
-    @Throws(IOException::class, ReCaptchaException::class)
-    private fun checkNewVersion() {
-        // Check if the current apk is a github one or not.
-        if (!ReleaseVersionUtil.isReleaseApk) {
-            return
-        }
-
-        if (!inputData.getBoolean(IS_MANUAL, false)) {
-            val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
-            // Check if the last request has happened a certain time ago
-            // to reduce the number of API requests.
-            val expiry = prefs.getLong(applicationContext.getString(R.string.update_expiry_key), 0)
-            if (!ReleaseVersionUtil.isLastUpdateCheckExpired(expiry)) {
-                return
-            }
-        }
-
-        // Make a network request to get latest NewPipe data.
-        val response = DownloaderImpl.getInstance().get(NEWPIPE_API_URL)
-        handleResponse(response)
-    }
-
-    private fun handleResponse(response: Response) {
-        val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
-        try {
-            // Store a timestamp which needs to be exceeded,
-            // before a new request to the API is made.
-            val newExpiry = ReleaseVersionUtil.coerceUpdateCheckExpiry(response.getHeader("expires"))
-            prefs.edit {
-                putLong(applicationContext.getString(R.string.update_expiry_key), newExpiry)
-            }
-        } catch (e: Exception) {
-            if (DEBUG) {
-                Log.w(TAG, "Could not extract and save new expiry date", e)
-            }
-        }
-
-        // Parse the json from the response.
-        try {
-            val newpipeVersionInfo = JsonParser.`object`()
-                .from(response.responseBody()).getObject("flavors")
-                .getObject("newpipe")
-
-            val versionName = newpipeVersionInfo.getString("version")
-            val versionCode = newpipeVersionInfo.getInt("version_code")
-            val apkLocationUrl = newpipeVersionInfo.getString("apk")
-            compareAppVersionAndShowNotification(versionName, apkLocationUrl, versionCode)
-        } catch (e: JsonParserException) {
-            // Most likely something is wrong in data received from NEWPIPE_API_URL.
-            // Do not alarm user and fail silently.
-            if (DEBUG) {
-                Log.w(TAG, "Could not get NewPipe API: invalid json", e)
-            }
-        }
-    }
+class NewVersionWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+    private val client = UpdateClient()
 
     override fun doWork(): Result {
-        return try {
-            checkNewVersion()
-            Result.success()
-        } catch (e: IOException) {
-            Log.w(TAG, "Could not fetch NewPipe API: probably network problem", e)
-            Result.failure()
-        } catch (e: ReCaptchaException) {
-            Log.e(TAG, "ReCaptchaException should never happen here.", e)
-            Result.failure()
+        val app = applicationContext
+        val channel = UpdateChannel.forPackage(app.packageName) ?: return Result.success()
+        if (!shouldCheck(app)) return Result.success()
+
+        val prefs = PreferenceManager.getDefaultSharedPreferences(app)
+        // Throttle failed requests too. An explicit check in Settings always bypasses this.
+        prefs.edit {
+            putLong(app.getString(R.string.update_expiry_key), ReleaseVersionUtil.coerceUpdateCheckExpiry(null))
         }
+        val release = try {
+            client.check(channel)
+        } catch (_: IOException) {
+            return Result.failure()
+        } ?: return Result.success()
+        if (isStopped || release.code <= BuildConfig.VERSION_CODE || !enabled(app)) return Result.success()
+
+        val target = Intent(app, SettingsActivity::class.java)
+            .putExtra(UpdateSettingsFragment.CHECK_NOW, true)
+        val notification = NotificationCompat.Builder(app, app.getString(R.string.app_update_notification_channel_id))
+            .setSmallIcon(R.drawable.ic_newpipe_update)
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntentCompat.getActivity(app, NOTIFICATION_ID, target, 0, false))
+            .setContentTitle(app.getString(R.string.update_notify_title))
+            .setContentText(app.getString(R.string.update_notify_body, release.code))
+            .build()
+        val manager = NotificationManagerCompat.from(app)
+        if (manager.areNotificationsEnabled()) {
+            manager.notify(NOTIFICATION_ID, notification)
+        }
+        return Result.success()
+    }
+
+    override fun onStopped() {
+        client.cancel()
+        super.onStopped()
     }
 
     companion object {
-        private val DEBUG = MainActivity.DEBUG
-        private val TAG = NewVersionWorker::class.java.simpleName
-        private const val NEWPIPE_API_URL = "https://newpipe.net/api/data.json"
-        private const val IS_MANUAL = "isManual"
+        private const val WORK = "backtube-update-check"
+        private const val NOTIFICATION_ID = 2000
 
-        /**
-         * Start a new worker which checks if all conditions for performing a version check are met,
-         * fetches the API endpoint [.NEWPIPE_API_URL] containing info about the latest NewPipe
-         * version and displays a notification about an available update if one is available.
-         * <br></br>
-         * Following conditions need to be met, before data is requested from the server:
-         *
-         *  *  The app is signed with the correct signing key (by TeamNewPipe / schabi).
-         * If the signing key differs from the one used upstream, the update cannot be installed.
-         *  * The user enabled searching for and notifying about updates in the settings.
-         *  * The app did not recently check for updates.
-         * We do not want to make unnecessary connections and DOS our servers.
-         */
+        fun canNotify(context: Context): Boolean {
+            val manager = NotificationManagerCompat.from(context)
+            if (!manager.areNotificationsEnabled()) return false
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+            val id = context.getString(R.string.app_update_notification_channel_id)
+            return manager.getNotificationChannel(id)?.importance != NotificationManagerCompat.IMPORTANCE_NONE
+        }
+
+        private fun enabled(context: Context): Boolean = PreferenceManager.getDefaultSharedPreferences(context)
+            .getBoolean(context.getString(R.string.update_app_key), false)
+
+        private fun shouldCheck(context: Context): Boolean {
+            if (!enabled(context) || !canNotify(context)) return false
+            val expiry = PreferenceManager.getDefaultSharedPreferences(context)
+                .getLong(context.getString(R.string.update_expiry_key), 0)
+            return ReleaseVersionUtil.isLastUpdateCheckExpired(expiry)
+        }
+
         @JvmStatic
-        fun enqueueNewVersionCheckingWork(context: Context, isManual: Boolean) {
-            val workRequest = OneTimeWorkRequestBuilder<NewVersionWorker>()
-                .setInputData(workDataOf(IS_MANUAL to isManual))
+        fun enqueueIfEnabled(context: Context) {
+            if (UpdateChannel.forPackage(context.packageName) == null || !shouldCheck(context)) return
+            val request = OneTimeWorkRequestBuilder<NewVersionWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            WorkManager.getInstance(context).enqueue(workRequest)
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.KEEP, request)
+        }
+
+        fun cancel(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork(WORK)
+            NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
         }
     }
 }

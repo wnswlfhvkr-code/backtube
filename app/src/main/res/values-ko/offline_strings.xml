@@ -4,8 +4,13 @@
     <string name="offline_play_all">전체재생</string>
     <string name="offline_play_all_count">전체재생 (%1$d개)</string>
     <string name="offline_playable_count">재생 가능한 저장본 %1$d개</string>
+    <string name="offline_playlist_count">전체 %2$d개 중 %1$d개 재생 가능</string>
     <string name="offline_no_playable">재생 가능한 저장본이 없습니다</string>
+    <string name="offline_no_share_links">이 형식으로 공유할 수 있는 링크가 없습니다</string>
     <string name="offline_manage">저장 관리·설정</string>
+    <string name="offline_manage_short">저장 관리</string>
+    <string name="offline_select_short">곡 선택</string>
+    <string name="offline_clear_selection_short">선택 해제</string>
     <string name="offline_order_hint">손잡이를 끌거나 곡 메뉴의 위·아래 이동으로 순서를 바꾸세요. 순서 변경과 새 저장은 다음 전체재생에 적용됩니다.</string>
     <string name="offline_move_up">위로</string>
     <string name="offline_move_down">아래로</string>
@@ -16,10 +21,12 @@
     <string name="personal_playlist_hint">곡 화면이나 재생 대기열에서 ‘재생목록에 추가’ → ‘새로운 재생목록’을 선택하면 내 목록을 만들 수 있습니다. 개인 재생목록과 북마크한 목록을 여기에서 찾으세요.</string>
     <string name="playlist_add_or_create">재생목록에 추가·새로 만들기</string>
     <string name="offline_saved_copy">저장본 재생</string>
+    <string name="offline_saved_file">오프라인 저장본</string>
+    <string name="offline_unavailable">저장 파일 없음</string>
     <string name="offline_save">임시저장</string>
     <string name="offline_import">미디어 파일 가져오기</string>
     <string name="offline_delete_all">전체 삭제</string>
-    <string name="offline_summary">%1$.1f / 500 MB · 직접 삭제할 때까지 보관</string>
+    <string name="offline_summary">%1$.1f / %2$d MB · 직접 삭제할 때까지 보관</string>
     <string name="offline_empty">곡 화면의 임시저장, 완료된 다운로드 메뉴 또는 미디어 파일 가져오기로 저장하세요.</string>
     <string name="offline_ready">오프라인 재생 가능</string>
     <string name="offline_copying">저장 중…</string>
@@ -32,7 +39,19 @@
     <string name="offline_video_copy">영상 저장본</string>
     <string name="offline_audio_copy">오디오 저장본</string>
     <string name="offline_size">%1$.1f MB</string>
+    <string name="offline_size_bytes">%1$d B</string>
+    <string name="offline_size_kb">%1$d KB</string>
+    <string name="offline_small_summary">%1$s / %2$d MB · 직접 삭제할 때까지 보관</string>
+    <plurals name="offline_delete_all_title">
+        <item quantity="other">저장본 %1$d개를 모두 삭제할까요?</item>
+    </plurals>
+    <string name="offline_failed_short">저장 실패</string>
+    <string name="offline_interrupted_short">저장 중단됨</string>
+    <string name="offline_recovery_short">다운로드 복구 대기</string>
+    <string name="offline_mobile_short">모바일 데이터 확인 필요</string>
     <string name="offline_storage_error">파일을 저장하거나 읽지 못했습니다. 남은 공간과 원본 미디어 접근 권한을 확인하세요.</string>
+    <string name="offline_unreadable_saves">일부 저장 정보를 읽지 못해 목록에서 제외했습니다. 관련 파일은 삭제하지 않았습니다.</string>
+    <string name="offline_unreadable_shelf">저장 정보를 읽을 수 없어 목록을 열지 못했습니다. 파일은 그대로 보관했습니다.</string>
     <string name="offline_delete_title">저장본을 삭제할까요?</string>
     <string name="offline_delete_message">보관함의 사본만 삭제합니다. 재생 중인 파일은 플레이어가 사용을 마친 뒤 삭제합니다.</string>
     <string name="offline_media_only">오프라인 재생할 오디오 또는 영상을 선택하세요.</string>
@@ -44,8 +63,9 @@
     <string name="offline_downloading">다운로드·처리 중…</string>
     <string name="offline_network_wait">다운로드 순서 대기</string>
     <string name="offline_recovery_wait">다운로드 복구 대기 · 복구할 수 없으면 원본 콘텐츠에서 다시 저장</string>
-    <string name="offline_storage_full">저장 공간이 부족합니다(보관함 최대 500 MB). 불필요한 저장본을 삭제하거나 기기 공간을 확보한 뒤 다시 시도하세요. 기존 저장본은 유지됩니다.</string>
+    <string name="offline_storage_full">임시저장 한도에 도달했거나 기기 공간이 부족합니다. 저장 관리·설정에서 한도를 높이거나 불필요한 파일을 정리한 뒤 다시 시도하세요. 기존 저장본은 유지됩니다.</string>
     <string name="offline_saved_complete">임시저장 완료</string>
+    <string name="offline_storage_full_title">저장 공간 부족</string>
     <string name="offline_open_list">저장 목록 열기</string>
     <string name="offline_current_item">현재 곡</string>
     <string name="offline_reorder_description">%1$s 순서 변경. 손잡이를 끌거나 눌러 위·아래로 이동하세요.</string>
@@ -57,4 +77,9 @@
     <string name="offline_clear_selection">선택 해제</string>
     <string name="offline_select_item">저장본 선택</string>
     <string name="offline_deselect_item">저장본 선택 해제</string>
+    <string name="offline_storage_limit">임시저장 용량 한도</string>
+    <string name="offline_storage_limit_unit">한도 입력(MB)</string>
+    <string name="offline_storage_limit_explanation">MB 단위로 입력하세요. 예: 2 GB는 2000 MB. 한도를 낮춰도 기존 저장본은 삭제되지 않습니다.</string>
+    <string name="offline_storage_limit_save">한도 저장</string>
+    <string name="offline_storage_limit_invalid">1 이상의 정수를 MB 단위로 입력하세요.</string>
 </resources>

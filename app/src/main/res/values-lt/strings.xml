@@ -849,7 +849,6 @@
     <string name="channel_tab_likes">Mėgsta</string>
     <string name="migration_info_6_7_title">SoundCloud Top 50 puslapis pašalintas</string>
     <string name="migration_info_6_7_message">SoundCloud nebeteikia Top 50. Šis puslapis pašalintas iš jūsų pagrindinio puslapio.</string>
-    <string name="migration_info_7_8_title">YouTube sujungti rekomenduojami pašalinti</string>
     <string name="trending_gaming">Žaidimų pasiūlymai</string>
     <string name="trending_podcasts">Mėgstami podcasts</string>
     <string name="trending_movies">Mėgstami filmai ir laidos</string>

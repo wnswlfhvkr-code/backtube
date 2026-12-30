@@ -45,8 +45,19 @@ public class LocalPlaylistDurationTest {
         assertHeader(List.of(635L, 0L), "2 videos • ⏱ 10:35+ (some durations unknown)");
     }
 
+    @Test public void missingSavedFileIsCountedButDoesNotInflatePlayableDuration()
+            throws Exception {
+        assertHeader(List.of(635L, 287L), "1 of 2 playable • ⏱ 04:47", true);
+        assertHeader(List.of(635L), "0 of 1 playable", true);
+    }
+
     private static void assertHeader(final List<Long> seconds, final String expected)
             throws Exception {
+        assertHeader(seconds, expected, false);
+    }
+
+    private static void assertHeader(final List<Long> seconds, final String expected,
+                                     final boolean missingFirst) throws Exception {
         try (MockedStatic<Localization> localization = mockStatic(Localization.class,
                 CALLS_REAL_METHODS);
              MockedStatic<TextUtils> texts = mockStatic(TextUtils.class);
@@ -60,6 +71,8 @@ public class LocalPlaylistDurationTest {
             final AppCompatActivity activity = mock(AppCompatActivity.class);
             when(activity.getString(anyInt(), anyString())).thenAnswer(call ->
                     call.getArgument(1) + " (some durations unknown)");
+            when(activity.getString(anyInt(), anyInt(), anyInt())).thenAnswer(call ->
+                    call.getArgument(1) + " of " + call.getArgument(2) + " playable");
             localization.when(() -> Localization.localizeStreamCount(any(), anyLong()))
                     .thenReturn("2 videos");
             final NewPipeTextView count = mock(NewPipeTextView.class);
@@ -70,7 +83,9 @@ public class LocalPlaylistDurationTest {
             set(fragment, "headerBinding", binding);
             final ArrayList<LocalItem> entries = new ArrayList<>();
             for (final long duration : seconds) {
-                final StreamInfoItem item = new StreamInfoItem(0, "https://example.invalid/track",
+                final String url = missingFirst && entries.isEmpty()
+                        ? "backtube-offline:removed" : "https://example.invalid/track";
+                final StreamInfoItem item = new StreamInfoItem(0, url,
                         "Generated", StreamType.AUDIO_STREAM);
                 item.setDuration(duration);
                 item.setUploaderName("Generated uploader");

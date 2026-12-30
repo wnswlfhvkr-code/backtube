@@ -8,8 +8,11 @@ import static org.junit.Assert.assertFalse;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.doAnswer;
 
@@ -17,6 +20,7 @@ import android.content.Context;
 import android.net.Uri;
 import android.util.Log;
 
+import com.google.android.exoplayer2.ExoPlayer;
 import com.google.android.exoplayer2.source.ProgressiveMediaSource;
 import com.google.android.exoplayer2.upstream.FileDataSource;
 
@@ -45,6 +49,7 @@ import org.schabi.newpipe.player.playback.PlaybackListener;
 import org.schabi.newpipe.player.playqueue.PlayQueueItem;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
 import org.schabi.newpipe.player.playqueue.SinglePlayQueue;
+import org.schabi.newpipe.util.DataSaver;
 import org.schabi.newpipe.util.InfoCache;
 
 import java.io.ByteArrayInputStream;
@@ -81,7 +86,7 @@ public class OfflineSourceIdentityTest {
                 uri(((File) invocation.getArgument(0)).toURI().toString()));
         final Context context = mock(Context.class);
         when(context.getApplicationContext()).thenReturn(context);
-        when(context.getFilesDir()).thenReturn(temporary.getRoot());
+        OfflineTestStorage.attachTo(context, temporary.getRoot());
         when(context.getString(R.string.offline_saved_copy)).thenReturn("Saved copy");
         library = OfflineLibrary.get(context);
         saved = library.store().create("Saved audio", ORIGINAL, 0,
@@ -137,6 +142,36 @@ public class OfflineSourceIdentityTest {
         assertEquals(StreamType.AUDIO_STREAM, tag.getStreamType());
     }
 
+    @Test public void sharingUsesOnlyTheOriginalPageAndKeepsPlaybackLocal() throws Exception {
+        saveAudio();
+        final Player player = mock(Player.class, CALLS_REAL_METHODS);
+        final ExoPlayer engine = mock(ExoPlayer.class);
+        when(engine.getCurrentPosition()).thenReturn(17000L);
+        setPlayer(player, "simpleExoPlayer", engine);
+        setPlayer(player, "currentMetadata", new OfflineMediaTag(library.queue(saved).getItem()));
+
+        assertEquals(ORIGINAL + "?t=17", player.getVideoUrlAtCurrentTime());
+        assertEquals(saved.localUrl(), player.getVideoUrl());
+        library.store().delete(saved.id);
+        assertEquals("", player.getVideoUrlAtCurrentTime());
+    }
+
+    @Test public void localAndInvalidOriginsCannotLeakThroughShare() throws Exception {
+        final Player player = mock(Player.class, CALLS_REAL_METHODS);
+        setPlayer(player, "simpleExoPlayer", mock(ExoPlayer.class));
+        int index = 0;
+        for (final String origin : List.of("", "content://files/owned", "file:///recording.mp4",
+                "backtube-offline:another", "https://missing host/path",
+                "https://name:secret@example.invalid/recording", "intent://example.invalid")) {
+            final OfflineStore.Entry imported = library.store().create("Local", origin, 0,
+                    "file:///imported-" + index++, "video/mp4");
+            library.store().copy(imported.id, new ByteArrayInputStream(new byte[]{1, 2, 3}));
+            setPlayer(player, "currentMetadata",
+                    new OfflineMediaTag(library.queue(imported).getItem()));
+            assertEquals("", player.getVideoUrlAtCurrentTime());
+        }
+    }
+
     @Test public void onlineThenSaveThenSameOnlineItemKeepsAllOriginalMetadata() throws Exception {
         assertFullOriginal(load(online));
         saveAudio();
@@ -163,6 +198,41 @@ public class OfflineSourceIdentityTest {
         final StreamInfo localInfo = load(library.queue(saved).getItem());
         assertEquals(saved.localUrl(), localInfo.getUrl());
         assertFullOriginal(load(online));
+    }
+
+    @Test public void returningOnlineAfterWifiChangeStillLowersQualityOnMobile() throws Exception {
+        saveAudio();
+        final Player player = mock(Player.class, CALLS_REAL_METHODS);
+        final Context context = mock(Context.class);
+        final PlayQueue local = library.queue(saved);
+        setPlayer(player, "context", context);
+        setPlayer(player, "simpleExoPlayer", mock(ExoPlayer.class));
+        setPlayer(player, "observedAudioQuality", DataSaver.LOW);
+        setPlayer(player, "playQueue", local);
+        setPlayer(player, "currentMetadata", new OfflineMediaTag(local.getItem()));
+        doNothing().when(player).setRecovery();
+        doNothing().when(player).saveStreamProgressState();
+        final Method refresh = Player.class.getDeclaredMethod("refreshNetworkAudioQuality");
+        refresh.setAccessible(true);
+
+        try (var quality = mockStatic(DataSaver.class);
+             var sources = mockConstruction(MediaSourceManager.class)) {
+            quality.when(() -> DataSaver.isEnabled(context)).thenReturn(true);
+            quality.when(() -> DataSaver.getAudioQuality(context)).thenReturn(DataSaver.HIGH);
+            refresh.invoke(player);
+            assertEquals("Wi-Fi must not reload the saved file", 0, sources.constructed().size());
+
+            setPlayer(player, "playQueue", new SinglePlayQueue(online));
+            player.reloadPlayQueueManager();
+            setPlayer(player, "currentMetadata", StreamInfoTag.of(onlineInfo));
+            refresh.invoke(player);
+            assertEquals("unchanged Wi-Fi", 1, sources.constructed().size());
+            quality.when(() -> DataSaver.getAudioQuality(context)).thenReturn(DataSaver.LOW);
+            refresh.invoke(player);
+            refresh.invoke(player);
+            assertEquals("select the lower quality once", 2, sources.constructed().size());
+            verify(player).setRecovery();
+        }
     }
 
     @Test public void localMetadataMutationNeverChangesOriginalCacheOrQueue() throws Exception {

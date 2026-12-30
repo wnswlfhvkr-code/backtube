@@ -25,6 +25,7 @@
     <string name="show_next_and_similar_title">다음/유사한 비디오 표시</string>
     <string name="unsupported_url">지원하지 않는 URL입니다</string>
     <string name="content_language_title">기본 콘텐츠 언어</string>
+    <string name="temporary_double_speed">2배속</string>
     <string name="settings_category_video_audio_title">비디오 및 오디오</string>
     <string name="detail_thumbnail_view_description">비디오 재생, 구간:</string>
     <string name="detail_uploader_thumbnail_view_description">업로더 썸네일</string>
@@ -553,7 +554,7 @@
     <string name="streams_notifications_interval_title">확인 빈도</string>
     <string name="streams_notifications_network_title">필요한 네트워크 연결</string>
     <string name="any_network">모든 네트워크</string>
-    <string name="check_for_updates">업데이트 확인</string>
+    <string name="check_for_updates">GitHub에서 새 버전 확인</string>
     <string name="manual_update_description">새로운 버전을 수동으로 확인</string>
     <string name="autoplay_summary">자동으로 재생 시작 — %s</string>
     <string name="wifi_only">Wi-Fi에서만</string>
@@ -582,7 +583,7 @@
     <string name="description_tab_description">설명</string>
     <string name="comments_tab_description">댓글</string>
     <string name="recaptcha_solve">해결</string>
-    <string name="show_thumbnail_summary">잠금 화면 배경과 알림 모두에 썸네일 사용</string>
+    <string name="show_thumbnail_summary">잠금 화면, 알림, 재생 위젯에 표지 표시</string>
     <string name="feed_group_dialog_empty_selection">선택한 구독이 없습니다</string>
     <string name="auto_queue_toggle">자동 대기열에 추가</string>
     <plurals name="download_finished_notification">
@@ -819,8 +820,6 @@
     <string name="search_with_service_name">%1$s 검색</string>
     <string name="search_with_service_name_and_filter">%1$s 검색 (%2$s)</string>
     <string name="permission_display_over_apps_permission_name">\"다른 앱 위에 표시 허용\"</string>
-    <string name="migration_info_7_8_title">YouTube 통합 인기 급상승 동영상이 삭제되었습니다</string>
-    <string name="migration_info_7_8_message">YouTube에서 2025년 7월 21일부로 더 이상 통합 인기 급상승 동영상을 제공하지 않습니다. NewPipe에서는 기본 인기 급상승 페이지를 인기 급상승 실시간 페이지로 교체했습니다.\n\n\"설정 &gt; 콘텐츠 &gt; 메인 화면의 내용\"에서 다른 인기 급상승 페이지를 선택할 수 있습니다.</string>
     <string name="trending_gaming">인기 급상승 게임</string>
     <string name="trending_podcasts">인기 급상승 팟캐스트</string>
     <string name="trending_movies">인기 급상승 영화 및 쇼</string>
@@ -857,5 +856,5 @@
     <string name="api23_requirement_dialog_blogpost">블로그 게시글</string>
     <string name="playback_recovery_failed">재생할 수 없습니다. 재생 버튼을 눌러 다시 시도하세요.</string>
     <string name="playlist_duration_unknown">%1$s (일부 길이 미확인)</string>
-    <string name="youtube_trending_unavailable">YouTube의 일반 인기 급상승 페이지는 종료되었습니다. 검색을 이용하거나 메뉴에서 음악·게임 등 분야별 인기 차트를 선택하세요.</string>
+    <string name="youtube_trending_unavailable">YouTube의 통합 인기 급상승 페이지는 종료되었습니다. 인기영상에서 한국 음악·영화·게임 차트를 볼 수 있습니다.</string>
 </resources>

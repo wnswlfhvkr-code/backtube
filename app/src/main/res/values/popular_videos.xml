@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="popular_videos">Popular videos</string>
+    <string name="popular_region">YouTube · South Korea</string>
+    <string name="popular_scope">Music, film and gaming charts in YouTube’s mostPopular order</string>
+    <string name="popular_provider" translatable="false">xAtlaz Trending Pages</string>
+    <string name="popular_updated">%1$s · %2$s KST</string>
+    <string name="popular_refresh">Refresh popular videos</string>
+    <string name="popular_loading">Loading popular videos…</string>
+    <string name="popular_empty">No videos are available on this chart yet.</string>
+    <string name="popular_unavailable">Couldn’t load the chart. Check your connection or try again later.</string>
+    <string name="popular_retained">Couldn’t refresh. Showing the previous chart.</string>
+    <string name="popular_partial">Some videos couldn’t be loaded. The available videos are listed below.</string>
+    <string name="popular_restricted">This chart is unavailable in YouTube Restricted Mode.</string>
+</resources>

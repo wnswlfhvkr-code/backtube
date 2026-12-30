@@ -20,6 +20,9 @@ import org.schabi.newpipe.error.UserAction;
 import org.schabi.newpipe.local.dialog.PlaylistAppendDialog;
 import org.schabi.newpipe.local.dialog.PlaylistDialog;
 import org.schabi.newpipe.local.history.HistoryRecordManager;
+import org.schabi.newpipe.offline.OfflineLibrary;
+import org.schabi.newpipe.offline.OfflineLibraryActivity;
+import org.schabi.newpipe.offline.OfflineStore;
 import org.schabi.newpipe.util.NavigationHelper;
 import org.schabi.newpipe.util.external_communication.KoreUtils;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
@@ -77,8 +80,13 @@ public enum StreamDialogDefaultEntry {
 
     START_HERE_ON_POPUP(R.string.start_here_on_popup, (fragment, item) -> {
             final Context ctx = fragment.requireContext().getApplicationContext();
-            fetchItemInfoIfSparse(ctx, item, singlePlayQueue ->
-                NavigationHelper.playOnPopupPlayer(ctx, singlePlayQueue, true));
+            fetchItemInfoIfSparse(ctx, item, queue -> {
+                // Only the live screen can host the Android 11+ overlay explanation.
+                final var activity = fragment.getActivity();
+                if (activity != null && !activity.isFinishing() && !activity.isDestroyed()) {
+                    NavigationHelper.playOnPopupPlayer(activity, queue, true);
+                }
+            });
     }),
 
     SET_AS_PLAYLIST_THUMBNAIL(R.string.set_as_playlist_thumbnail, (fragment, item) -> {
@@ -112,8 +120,14 @@ public enum StreamDialogDefaultEntry {
             KoreUtils.playWithKore(fragment.requireContext(), Uri.parse(item.getUrl()))),
 
     SHARE(R.string.share, (fragment, item) ->
-            ShareUtils.shareText(fragment.requireContext(), item.getName(), item.getUrl(),
-                    item.getThumbnails())),
+            OfflineLibrary.externalUrl(item.getUrl()).ifPresent(url -> {
+                if (OfflineStore.isLocalUrl(item.getUrl())) {
+                    ShareUtils.shareText(fragment.requireContext(), item.getName(), url);
+                } else {
+                    ShareUtils.shareText(fragment.requireContext(), item.getName(), url,
+                            item.getThumbnails());
+                }
+            })),
 
     /**
      * Opens a {@link DownloadDialog} after fetching some stream info.
@@ -136,8 +150,12 @@ public enum StreamDialogDefaultEntry {
 
     OFFLINE_SAVE(R.string.offline_save, OfflineSaveMenuAction::open),
 
+    OPEN_SAVED_LIST(R.string.offline_open_list, (fragment, item) ->
+            OfflineLibraryActivity.open(fragment.requireContext())),
+
     OPEN_IN_BROWSER(R.string.open_in_browser, (fragment, item) ->
-            ShareUtils.openUrlInBrowser(fragment.requireContext(), item.getUrl())),
+            OfflineLibrary.externalUrl(item.getUrl()).ifPresent(url ->
+                    ShareUtils.openUrlInBrowser(fragment.requireContext(), url))),
 
 
     MARK_AS_WATCHED(R.string.mark_as_watched, (fragment, item) ->

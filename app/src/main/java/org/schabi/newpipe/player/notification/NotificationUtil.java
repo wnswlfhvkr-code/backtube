@@ -35,6 +35,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * This is a utility class for player notifications.
@@ -42,7 +43,12 @@ import java.util.Optional;
 public final class NotificationUtil {
     private static final String TAG = NotificationUtil.class.getSimpleName();
     private static final boolean DEBUG = Player.DEBUG;
-    private static final int NOTIFICATION_ID = 123789;
+    private static final int REQUEST_CODE = 123789;
+    private static final AtomicInteger NEXT_NOTIFICATION_ID = new AtomicInteger(123790);
+
+    // SystemUI can finish dismissing the previous notification after a new player starts.
+    // Keep one key across UI switches, but never reuse it for the next player in this process.
+    private final int notificationId;
 
     @NotificationConstants.Action
     private final int[] notificationSlots = NotificationConstants.SLOT_DEFAULTS.clone();
@@ -52,8 +58,9 @@ public final class NotificationUtil {
 
     private final Player player;
 
-    public NotificationUtil(final Player player) {
+    public NotificationUtil(final Player player, final int notificationId) {
         this.player = player;
+        this.notificationId = notificationId;
     }
 
 
@@ -73,7 +80,7 @@ public final class NotificationUtil {
         }
         updateNotification();
         if (notificationManager.areNotificationsEnabled()) {
-            notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build());
+            notificationManager.notify(notificationId, notificationBuilder.build());
         }
     }
 
@@ -87,7 +94,7 @@ public final class NotificationUtil {
 
             setLargeIcon(notificationBuilder);
             if (notificationManager.areNotificationsEnabled()) {
-                notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build());
+                notificationManager.notify(notificationId, notificationBuilder.build());
             }
         }
     }
@@ -132,7 +139,7 @@ public final class NotificationUtil {
 
         // also update content intent, in case the user switched players
         notificationBuilder.setContentIntent(PendingIntentCompat.getActivity(player.getContext(),
-                NOTIFICATION_ID, getIntentForNotification(), FLAG_UPDATE_CURRENT, false));
+                REQUEST_CODE, getIntentForNotification(), FLAG_UPDATE_CURRENT, false));
         notificationBuilder.setContentTitle(player.getVideoTitle());
         notificationBuilder.setContentText(player.getUploaderName());
         notificationBuilder.setTicker(player.getVideoTitle());
@@ -165,7 +172,26 @@ public final class NotificationUtil {
 
     public static void startForegroundWithDummyNotification(final PlayerService service) {
         final var builder = setupNotificationBuilder(service, new MediaStyle());
-        startForeground(service, builder.build());
+        startForeground(service, NEXT_NOTIFICATION_ID.getAndIncrement(), builder.build());
+    }
+
+    /**
+     * Enter the foreground before initializing the media pipeline on Android O and newer.
+     *
+     * @param service the service about to create its player
+     * @return the notification ID to keep for the player's entire lifetime
+     */
+    public static int startForegroundForPlayback(final PlayerService service) {
+        final int id = NEXT_NOTIFICATION_ID.getAndIncrement();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            final MediaStyle style = new MediaStyle().setMediaSession(service.getSessionToken());
+            final var builder = setupNotificationBuilder(service, style)
+                    .setContentTitle(service.getString(
+                            R.string.preferred_player_fetcher_notification_message))
+                    .setOnlyAlertOnce(true);
+            startForeground(service, id, builder.build());
+        }
+        return id;
     }
 
     public void createNotificationAndStartForeground() {
@@ -173,14 +199,14 @@ public final class NotificationUtil {
             notificationBuilder = createNotification();
         }
         updateNotification();
-        startForeground(player.getService(), notificationBuilder.build());
+        startForeground(player.getService(), notificationId, notificationBuilder.build());
     }
 
     public void cancelNotificationAndStopForeground() {
         ServiceCompat.stopForeground(player.getService(), ServiceCompat.STOP_FOREGROUND_REMOVE);
 
         if (notificationManager != null) {
-            notificationManager.cancel(NOTIFICATION_ID);
+            notificationManager.cancel(notificationId);
         }
         notificationManager = null;
         notificationBuilder = null;
@@ -203,15 +229,16 @@ public final class NotificationUtil {
                 .setSmallIcon(R.drawable.ic_newpipe_triangle_white)
                 .setColor(ContextCompat.getColor(context, R.color.dark_background_color))
                 .setDeleteIntent(PendingIntentCompat.getBroadcast(context,
-                        NOTIFICATION_ID, new Intent(ACTION_CLOSE), FLAG_UPDATE_CURRENT, false));
+                        REQUEST_CODE, new Intent(ACTION_CLOSE), FLAG_UPDATE_CURRENT, false));
     }
 
     private static void startForeground(final PlayerService service,
+                                        final int notificationId,
                                         final Notification notification) {
         // ServiceInfo constants are not used below Android Q, so 0 is set here
         final int serviceType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK : 0;
-        ServiceCompat.startForeground(service, NOTIFICATION_ID, notification, serviceType);
+        ServiceCompat.startForeground(service, notificationId, notification, serviceType);
     }
 
 
@@ -267,7 +294,7 @@ public final class NotificationUtil {
         }
 
         final PendingIntent intent = PendingIntentCompat.getBroadcast(player.getContext(),
-                NOTIFICATION_ID, new Intent(data.action()), FLAG_UPDATE_CURRENT, false);
+                REQUEST_CODE, new Intent(data.action()), FLAG_UPDATE_CURRENT, false);
         builder.addAction(new NotificationCompat.Action(data.icon(), data.name(), intent));
     }
 

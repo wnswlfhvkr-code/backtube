@@ -10,7 +10,19 @@ public final class OfflineFileStream extends FileStream {
     private final OfflineStore store;
     private final String id;
 
-    public OfflineFileStream(final File file, final OfflineStore store, final String id)
+    public static OfflineFileStream open(final File file, final OfflineStore store, final String id)
+            throws IOException {
+        synchronized (store) {
+            final File owned = store.downloadFile(id, file, true);
+            if (!owned.isFile()) {
+                throw new IOException("Offline download output missing");
+            }
+            // RandomAccessFile in read/write mode would silently recreate a deleted file.
+            return new OfflineFileStream(owned, store, id);
+        }
+    }
+
+    OfflineFileStream(final File file, final OfflineStore store, final String id)
             throws IOException {
         super(file);
         this.store = store;

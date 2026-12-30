@@ -16,12 +16,18 @@ import org.schabi.newpipe.error.ErrorUtil;
 import org.schabi.newpipe.error.UserAction;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
+import org.schabi.newpipe.offline.OfflineLibrary;
+import org.schabi.newpipe.offline.OfflineStore;
+import org.schabi.newpipe.player.playqueue.OfflinePlayQueue;
+import org.schabi.newpipe.player.playqueue.PlayQueue;
 import org.schabi.newpipe.player.playqueue.SinglePlayQueue;
 
+import java.util.List;
 import java.util.function.Consumer;
 
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.core.Completable;
+import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 
 /**
@@ -32,7 +38,7 @@ public final class SparseItemUtil {
     }
 
     /**
-     * Use this to certainly obtain an single play queue with all of the data filled in when the
+     * Obtain a single-item queue with all of the data filled in when the
      * stream info item you are handling might be sparse, e.g. because it was fetched via a {@link
      * org.schabi.newpipe.extractor.feed.FeedExtractor}. FeedExtractors provide a fast and
      * lightweight method to fetch info, but the info might be incomplete (see
@@ -40,13 +46,21 @@ public final class SparseItemUtil {
      *
      * @param context  Android context
      * @param item     item which is checked and eventually loaded completely
-     * @param callback callback to call with the single play queue built from the original item if
-     *                 all info was available, otherwise from the fetched {@link
-     *                 org.schabi.newpipe.extractor.stream.StreamInfo}
+     * @param callback receives an offline queue for a saved item. Other entries use the item
+     *                 directly or fetch the missing stream information.
      */
     public static void fetchItemInfoIfSparse(@NonNull final Context context,
                                              @NonNull final StreamInfoItem item,
-                                             @NonNull final Consumer<SinglePlayQueue> callback) {
+                                             @NonNull final Consumer<PlayQueue> callback) {
+        if (OfflineStore.isLocalUrl(item.getUrl())) {
+            // Saved items have no channel URL by design. Never refetch or overwrite their history.
+            if (OfflineLibrary.isUnavailable(item.getUrl())) {
+                Toast.makeText(context, R.string.offline_no_playable, Toast.LENGTH_SHORT).show();
+            } else {
+                callback.accept(new OfflinePlayQueue(List.of(item), 0));
+            }
+            return;
+        }
         if ((StreamTypeUtil.isLiveStream(item.getStreamType()) || item.getDuration() >= 0)
                 && !isNullOrEmpty(item.getUploaderUrl())) {
             // if the duration is >= 0 (provided that the item is not a livestream) and there is an
@@ -97,12 +111,28 @@ public final class SparseItemUtil {
      * @param url       url of the stream to load
      * @param callback  callback to be called with the result
      */
-    public static void fetchStreamInfoAndSaveToDatabase(@NonNull final Context context,
-                                                        final int serviceId,
-                                                        @NonNull final String url,
-                                                        final Consumer<StreamInfo> callback) {
+    public static void fetchStreamInfoAndSaveToDatabase(
+            @NonNull final Context context, final int serviceId, @NonNull final String url,
+            final Consumer<StreamInfo> callback) {
+        fetchStreamInfoAndSaveToDatabase(context, serviceId, url, callback, () -> { });
+    }
+
+    /**
+     * Look up a stream for a screen that can cancel its pending action.
+     *
+     * @param context         Android context
+     * @param serviceId       service id of the stream to load
+     * @param url             URL of the stream to load
+     * @param callback        receives the result on the main thread
+     * @param onLookupFailure releases the pending action before reporting a lookup failure
+     * @return a handle for cancelling the lookup
+     */
+    @NonNull
+    public static Disposable fetchStreamInfoAndSaveToDatabase(
+            @NonNull final Context context, final int serviceId, @NonNull final String url,
+            final Consumer<StreamInfo> callback, final Runnable onLookupFailure) {
         Toast.makeText(context, R.string.loading_stream_details, Toast.LENGTH_SHORT).show();
-        ExtractorHelper.getStreamInfo(serviceId, url, false)
+        return ExtractorHelper.getStreamInfo(serviceId, url, false)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(result -> {
@@ -118,9 +148,11 @@ public final class SparseItemUtil {
 
                     // call callback on main thread with the obtained result
                     callback.accept(result);
-                }, throwable -> ErrorUtil.createNotification(context,
-                        new ErrorInfo(throwable, UserAction.REQUESTED_STREAM,
-                                "Loading stream info: " + url, serviceId, url)
-                ));
+                }, throwable -> {
+                    onLookupFailure.run();
+                    ErrorUtil.createNotification(context,
+                            new ErrorInfo(throwable, UserAction.REQUESTED_STREAM,
+                                    "Loading stream info: " + url, serviceId, url));
+                });
     }
 }

@@ -23,6 +23,7 @@ import org.schabi.newpipe.fragments.list.channel.ChannelFragment;
 import org.schabi.newpipe.fragments.list.kiosk.DefaultKioskFragment;
 import org.schabi.newpipe.fragments.list.kiosk.KioskFragment;
 import org.schabi.newpipe.fragments.list.playlist.PlaylistFragment;
+import org.schabi.newpipe.fragments.list.popular.PopularVideosFragment;
 import org.schabi.newpipe.local.bookmark.BookmarkFragment;
 import org.schabi.newpipe.local.feed.FeedFragment;
 import org.schabi.newpipe.local.history.StatisticsPlaylistFragment;
@@ -165,7 +166,8 @@ public abstract class Tab {
         KIOSK(new KioskTab()),
         CHANNEL(new ChannelTab()),
         PLAYLIST(new PlaylistTab()),
-        FEEDGROUP(new FeedGroupTab());
+        FEEDGROUP(new FeedGroupTab()),
+        POPULAR_VIDEOS(new PopularVideosTab());
 
         private final Tab tab;
 
@@ -307,6 +309,30 @@ public abstract class Tab {
         @Override
         public StatisticsPlaylistFragment getFragment(final Context context) {
             return new StatisticsPlaylistFragment();
+        }
+    }
+
+    public static class PopularVideosTab extends Tab {
+        public static final int ID = 10;
+
+        @Override
+        public int getTabId() {
+            return ID;
+        }
+
+        @Override
+        public String getTabName(final Context context) {
+            return context.getString(R.string.popular_videos);
+        }
+
+        @Override
+        public int getTabIconRes(final Context context) {
+            return R.drawable.ic_whatshot;
+        }
+
+        @Override
+        public PopularVideosFragment getFragment(final Context context) {
+            return new PopularVideosFragment();
         }
     }
 

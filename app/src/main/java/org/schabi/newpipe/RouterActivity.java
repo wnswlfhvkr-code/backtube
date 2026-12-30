@@ -441,7 +441,8 @@ public class RouterActivity extends AppCompatActivity {
                 .setNegativeButton(R.string.just_once, dialogButtonsClickListener)
                 .setPositiveButton(R.string.always, dialogButtonsClickListener)
                 .setOnDismissListener(dialog -> {
-                    if (!selectionIsDownload && !selectionIsAddToPlaylist) {
+                    if (!selectionIsDownload && !selectionIsAddToPlaylist
+                            && !PermissionHelper.isPopupExplanationVisible(this)) {
                         finish();
                     }
                 })
@@ -618,7 +619,10 @@ public class RouterActivity extends AppCompatActivity {
 
         if (selectedChoiceKey.equals(getString(R.string.popup_player_key))
                 && !PermissionHelper.isPopupEnabledElseAsk(this)) {
-            finish();
+            // The fragment lifecycle callback finishes this activity when the prompt closes.
+            if (!PermissionHelper.isPopupExplanationVisible(this)) {
+                finish();
+            }
             return;
         }
 

@@ -14,10 +14,13 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.OpenableColumns;
+import android.text.InputType;
+import android.util.Pair;
 import android.view.View;
 import android.view.Menu;
 import android.view.MotionEvent;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -44,14 +47,16 @@ import androidx.lifecycle.ViewModelProvider;
 
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.util.NavigationHelper;
+import org.schabi.newpipe.util.PermissionHelper;
 import org.schabi.newpipe.util.ThemeHelper;
 import org.schabi.newpipe.player.playqueue.OfflinePlayQueue;
 import org.schabi.newpipe.player.Player;
 import org.schabi.newpipe.player.PlayerService;
 
 import java.io.IOException;
-import java.util.List;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.Callable;
 
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
@@ -61,17 +66,23 @@ import io.reactivex.rxjava3.schedulers.Schedulers;
 
 /** A local shelf: no service scraping, account, network download or remote metadata lookup. */
 public final class OfflineLibraryActivity extends AppCompatActivity {
+    private enum PlaybackRequest { SINGLE, ALL, SELECTED, POPUP }
+
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final CompositeDisposable reads = new CompositeDisposable();
     private OfflineImportState imports;
     private boolean importUiReady;
     private boolean pendingCapacityError;
     private static final String CAPACITY_DIALOG = "offline_capacity_dialog";
+    private static final String STORAGE_LIMIT_DIALOG = "offline_storage_limit_dialog";
     private RecyclerView rows;
     private OfflineShelfAdapter adapter;
     private ItemTouchHelper touchHelper;
     private final OfflineShelfTouchDispatcher touchDispatcher = new OfflineShelfTouchDispatcher();
-    private TextView empty;
+    private ScrollView empty;
+    private boolean hasEntries;
+    private Button deleteAll;
+    private long displayedBytes;
     private boolean dragging;
     private RecyclerView.ViewHolder dragHolder;
     private int revision;
@@ -89,7 +100,9 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
         }
     };
     private TextView summary;
+    private TextView storageWarning;
     private TextView playableCount;
+    private boolean compactShelf;
     private Button playAll;
     private Button selectSaved;
     private Button playSelected;
@@ -163,48 +176,7 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         }
         toolbar.setNavigationOnClickListener(view -> leaveShelf());
-        final LinearLayout header = new LinearLayout(this);
-        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(16), 0, dp(8), 0);
-        content.addView(header);
-        playableCount = new TextView(this);
-        playableCount.setId(R.id.offline_playable_count);
-        header.addView(playableCount, new LinearLayout.LayoutParams(0, -2, 1));
-        playAll = button(header, R.string.offline_play_all, () -> playSaved(null));
-        playAll.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
-        playAll.setId(R.id.offline_play_all);
-        playAll.setEnabled(false);
-        addSelectionControls(content);
-        settings = new ScrollView(this);
-        final LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.VERTICAL);
-        actions.setPadding(dp(16), 0, dp(16), dp(8));
-        settings.addView(actions);
-        settings.setVisibility(View.GONE);
-        manage = button(content, R.string.offline_manage, () ->
-                settings.setVisibility(settings.getVisibility() == View.VISIBLE
-                        ? View.GONE : View.VISIBLE));
-        manage.setId(R.id.offline_manage);
-        content.addView(settings);
-        summary = new TextView(this);
-        summary.setId(R.id.offline_storage_summary);
-        summary.setPadding(0, dp(8), 0, dp(8));
-        actions.addView(summary);
-        final TextView orderHint = new TextView(this);
-        orderHint.setText(R.string.offline_order_hint);
-        actions.addView(orderHint);
-        button(actions, R.string.offline_import, () -> picker.launch(
-                new String[]{"audio/*", "video/*"}));
-        button(actions, R.string.offline_delete_all, () -> {
-            if (!moving && !dragging) {
-                confirmDelete(null);
-            }
-        });
-        empty = new TextView(this);
-        empty.setText(R.string.offline_empty);
-        empty.setPadding(dp(16), dp(16), dp(16), dp(16));
-        empty.setVisibility(View.GONE);
-        content.addView(empty);
+        addShelfControls(content, savedInstanceState);
         rows = new RecyclerView(this) {
             @Override public boolean dispatchTouchEvent(final MotionEvent event) {
                 return touchDispatcher.dispatch(event, dragHolder != null,
@@ -275,31 +247,129 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
                         getIntent().getStringExtra("mime"));
                 getIntent().setData(null);
             }
-        } catch (final IOException error) {
-            summary.setText(R.string.offline_storage_error);
+        } catch (final IOException | SecurityException error) {
+            showStorageWarning(error instanceof OfflineStore.UnreadableShelfException
+                    ? R.string.offline_unreadable_shelf : R.string.offline_storage_error);
+            manage.setEnabled(false);
             settings.setVisibility(View.GONE);
         }
     }
 
-    private void addSelectionControls(final LinearLayout content) {
-        selectSaved = button(content, R.string.offline_select, this::enterSelection);
+    private void addShelfControls(final LinearLayout content,
+                                  @Nullable final Bundle savedInstanceState) {
+        final var screen = getResources().getConfiguration();
+        compactShelf = screen.screenWidthDp > screen.screenHeightDp && screen.screenHeightDp <= 420;
+        final LinearLayout header = new LinearLayout(this);
+        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(compactShelf ? 8 : 16), 0, dp(8), 0);
+        content.addView(header);
+        playableCount = new TextView(this);
+        playableCount.setId(R.id.offline_playable_count);
+        header.addView(playableCount, new LinearLayout.LayoutParams(0, -2, 1));
+        playAll = button(header, R.string.offline_play_all, () -> playSaved(null));
+        playAll.setLayoutParams(compactShelf ? new LinearLayout.LayoutParams(0, -2, 1.5f)
+                : new LinearLayout.LayoutParams(-2, -2));
+        playAll.setId(R.id.offline_play_all);
+        playAll.setEnabled(false);
+        final LinearLayout shelfActions = compactShelf ? header : new LinearLayout(this);
+        if (!compactShelf) {
+            shelfActions.setOrientation(screen.screenWidthDp >= 480
+                    ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+            content.addView(shelfActions);
+        }
+        selectSaved = button(shelfActions, R.string.offline_select, this::enterSelection);
         selectSaved.setId(R.id.offline_select);
+        addSelectionControls(content, compactShelf);
+        addStorageControls(content, shelfActions, savedInstanceState);
+        if (compactShelf) {
+            shorten(selectSaved, R.string.offline_select_short);
+            shorten(manage, R.string.offline_manage_short);
+        }
+    }
+
+    private static void shorten(final Button button, final int label) {
+        button.setContentDescription(button.getText());
+        button.setText(label);
+    }
+
+    private void addStorageControls(final LinearLayout content, final LinearLayout shelfActions,
+                                    @Nullable final Bundle savedInstanceState) {
+        settings = new ScrollView(this);
+        final LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.VERTICAL);
+        actions.setPadding(dp(16), 0, dp(16), dp(8));
+        settings.addView(actions);
+        settings.setVisibility(savedInstanceState != null
+                && savedInstanceState.getBoolean("offlineManageExpanded")
+                ? View.VISIBLE : View.GONE);
+        manage = button(shelfActions, R.string.offline_manage, () -> {
+            settings.setVisibility(settings.getVisibility() == View.VISIBLE
+                    ? View.GONE : View.VISIBLE);
+            updateEmptyShelf();
+        });
+        manage.setId(R.id.offline_manage);
+        storageWarning = new TextView(this);
+        storageWarning.setId(R.id.offline_storage_warning);
+        storageWarning.setPadding(dp(16), dp(4), dp(16), dp(4));
+        storageWarning.setVisibility(View.GONE);
+        storageWarning.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        content.addView(storageWarning);
+        content.addView(settings);
+        summary = new TextView(this);
+        summary.setId(R.id.offline_storage_summary);
+        summary.setPadding(0, dp(8), 0, dp(8));
+        actions.addView(summary);
+        button(actions, R.string.offline_storage_limit, this::showStorageLimitSetting)
+                .setId(R.id.offline_storage_limit_button);
+        final TextView orderHint = new TextView(this);
+        orderHint.setText(R.string.offline_order_hint);
+        actions.addView(orderHint);
+        button(actions, R.string.offline_import, this::pickMedia);
+        deleteAll = button(actions, R.string.offline_delete_all, () -> {
+            if (!moving && !dragging) {
+                confirmDelete(null);
+            }
+        });
+        deleteAll.setId(R.id.offline_delete_all);
+        deleteAll.setEnabled(false);
+        empty = new ScrollView(this);
+        empty.setVisibility(View.GONE);
+        content.addView(empty);
+        final LinearLayout introduction = new LinearLayout(this);
+        introduction.setOrientation(LinearLayout.VERTICAL);
+        empty.addView(introduction);
+        final TextView hint = new TextView(this);
+        hint.setText(R.string.offline_empty);
+        hint.setPadding(dp(16), dp(16), dp(16), dp(16));
+        introduction.addView(hint);
+        button(introduction, R.string.offline_import, this::pickMedia)
+                .setId(R.id.offline_empty_import);
+    }
+
+    private void addSelectionControls(final LinearLayout content, final boolean compact) {
         selectionControls = new LinearLayout(this);
-        selectionControls.setOrientation(LinearLayout.VERTICAL);
-        selectionControls.setPadding(dp(16), 0, dp(16), 0);
+        selectionControls.setOrientation(compact ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        selectionControls.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        selectionControls.setPadding(dp(16), 0, dp(compact ? 8 : 16), 0);
         selectedCount = new TextView(this);
         selectedCount.setId(R.id.offline_selected_count);
-        selectionControls.addView(selectedCount);
+        selectionControls.addView(selectedCount, new LinearLayout.LayoutParams(
+                compact ? -2 : -1, -2));
         playSelected = button(selectionControls, R.string.offline_play_selected,
                 () -> playSelected(selection.snapshot()));
         playSelected.setId(R.id.offline_play_selected);
-        final LinearLayout selectionActions = new LinearLayout(this);
+        final LinearLayout selectionActions = compact ? selectionControls : new LinearLayout(this);
         clearSelection = button(selectionActions, R.string.offline_clear_selection,
                 this::clearSelection);
         clearSelection.setId(R.id.offline_clear_selection);
         button(selectionActions, R.string.cancel, this::cancelSelection)
                 .setId(R.id.offline_cancel_selection);
-        selectionControls.addView(selectionActions);
+        if (compact) {
+            shorten(playSelected, R.string.play);
+            shorten(clearSelection, R.string.offline_clear_selection_short);
+        } else {
+            selectionControls.addView(selectionActions);
+        }
         content.addView(selectionControls);
     }
 
@@ -388,6 +458,15 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
         super.onDestroy();
     }
 
+    private void pickMedia() {
+        picker.launch(new String[]{"audio/*", "video/*"});
+    }
+
+    private void updateEmptyShelf() {
+        empty.setVisibility(!hasEntries
+                && settings.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
+    }
+
     private void importFile(final Uri uri, @Nullable final String suppliedTitle,
                             @Nullable final String origin, final int serviceId,
                             @Nullable final String suppliedMime) {
@@ -412,9 +491,8 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
             }
             try (AssetFileDescriptor source = application.getContentResolver()
                     .openAssetFileDescriptor(uri, "r")) {
-                if (source != null && source.getLength() > OfflineStore.DEFAULT_LIMIT
-                        - target.store().usedBytes()) {
-                    throw new OfflineStore.StorageFullException();
+                if (source != null) {
+                    target.store().checkImportSize(source.getLength());
                 }
             }
             return target.importUri(uri, title, origin == null ? "" : origin, serviceId, mime);
@@ -455,17 +533,23 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
         if (!reading && !moving && !dragging) {
             reading = true;
             final int requestedRevision = revision;
-            reads.add(Single.fromCallable(() -> library.store().list())
+            reads.add(Single.fromCallable(() -> {
+                final OfflineStore store = library.store();
+                synchronized (store) {
+                    return Pair.create(store.list(), store.usedBytes());
+                }
+            })
                     .subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread())
-                    .subscribe(entries -> {
+                    .subscribe(snapshot -> {
                         reading = false;
                         if (resumed && requestedRevision == revision && !moving && !dragging) {
-                            render(entries);
+                            displayedBytes = snapshot.second;
+                            render(snapshot.first);
                         }
                     }, error -> {
                         reading = false;
                         if (resumed && requestedRevision == revision) {
-                            summary.setText(R.string.offline_storage_error);
+                            showStorageWarning(R.string.offline_storage_error);
                         }
                     }));
         }
@@ -487,6 +571,11 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
     }
 
     private void render(final List<OfflineStore.Entry> entries) {
+        if (library.store().hasUnreadableSaves()) {
+            showStorageWarning(R.string.offline_unreadable_saves);
+        } else {
+            storageWarning.setVisibility(View.GONE);
+        }
         final int ready = (int) entries.stream()
                 .filter(entry -> entry.state == OfflineStore.State.READY).count();
         playableCount.setText(getString(R.string.offline_playable_count, ready));
@@ -495,10 +584,11 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
         if (selection.reconcile(entries)) {
             playbackRequest++;
         }
+        hasEntries = !entries.isEmpty();
         updateSelectionControls();
-        summary.setText(getString(R.string.offline_summary,
-                library.store().usedBytes() / 1_000_000.0));
-        empty.setVisibility(entries.isEmpty() ? View.VISIBLE : View.GONE);
+        renderStorageSummary();
+        deleteAll.setEnabled(hasEntries);
+        updateEmptyShelf();
         final StringBuilder signature = new StringBuilder();
         for (final OfflineStore.Entry entry : entries) {
             final OfflineShelfAdapter.RowDetails details = rowDetails(entry);
@@ -512,26 +602,121 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
         }
     }
 
+    private void showStorageWarning(final int message) {
+        final String text = getString(message);
+        if (!text.contentEquals(storageWarning.getText())) {
+            storageWarning.setText(text);
+        }
+        storageWarning.setVisibility(View.VISIBLE);
+    }
+
+    private void renderStorageSummary() {
+        summary.setText(displayedBytes > 0 && displayedBytes < OfflineStore.BYTES_PER_MB
+                ? getString(R.string.offline_small_summary, formatSize(displayedBytes),
+                        library.storageLimitMb())
+                : getString(R.string.offline_summary,
+                        displayedBytes / (double) OfflineStore.BYTES_PER_MB,
+                        library.storageLimitMb()));
+    }
+
+    private String formatSize(final long bytes) {
+        if (bytes < 1000) {
+            return getString(R.string.offline_size_bytes, bytes);
+        }
+        if (bytes < OfflineStore.BYTES_PER_MB) {
+            return getString(R.string.offline_size_kb, bytes / 1000);
+        }
+        return getString(R.string.offline_size, bytes / (double) OfflineStore.BYTES_PER_MB);
+    }
+
+    private void showStorageLimitSetting() {
+        if (library != null && !getSupportFragmentManager().isStateSaved()
+                && getSupportFragmentManager().findFragmentByTag(STORAGE_LIMIT_DIALOG) == null) {
+            new StorageLimitDialog().showNow(getSupportFragmentManager(), STORAGE_LIMIT_DIALOG);
+        }
+    }
+
+    /** Changes only the quota; existing files remain available above a lowered limit. */
+    public static final class StorageLimitDialog extends DialogFragment {
+        @NonNull
+        @Override public Dialog onCreateDialog(@Nullable final Bundle savedInstanceState) {
+            final OfflineLibraryActivity shelf = (OfflineLibraryActivity) requireActivity();
+            final EditText input = new EditText(requireContext());
+            input.setId(R.id.offline_storage_limit_input);
+            // Keep pasted input intact so validation cannot turn "-1" into "1".
+            input.setRawInputType(InputType.TYPE_CLASS_NUMBER);
+            input.setSingleLine(true);
+            input.setHint(R.string.offline_storage_limit_unit);
+            input.setSelectAllOnFocus(true);
+            final LinearLayout content = new LinearLayout(requireContext());
+            content.setOrientation(LinearLayout.VERTICAL);
+            content.setPadding(shelf.dp(24), shelf.dp(12), shelf.dp(24), shelf.dp(8));
+            content.addView(input);
+            final TextView explanation = new TextView(requireContext());
+            explanation.setText(R.string.offline_storage_limit_explanation);
+            content.addView(explanation);
+            // Measuring a long explanation first can leave the editor with zero height.
+            final ScrollView scroll = new ScrollView(requireContext());
+            scroll.addView(content);
+            if (shelf.library != null) {
+                // No thousands separators in the editable value.
+                input.setText(String.format(Locale.getDefault(), "%d",
+                        shelf.library.storageLimitMb()));
+            }
+            return new AlertDialog.Builder(requireContext())
+                    .setTitle(R.string.offline_storage_limit_unit)
+                    .setView(scroll)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.offline_storage_limit_save, null)
+                    .create();
+        }
+
+        @Override public void onStart() {
+            super.onStart();
+            // Install validation in the same UI turn that creates the buttons. A deferred
+            // onShow callback leaves the default auto-dismiss listener active for the first tap.
+            final AlertDialog dialog = (AlertDialog) requireDialog();
+            final EditText input = dialog.findViewById(R.id.offline_storage_limit_input);
+            final OfflineLibraryActivity shelf = (OfflineLibraryActivity) requireActivity();
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+                final int megabytes;
+                try {
+                    megabytes = Integer.parseInt(input.getText().toString().trim());
+                    if (megabytes <= 0) {
+                        throw new NumberFormatException();
+                    }
+                } catch (final NumberFormatException invalid) {
+                    input.setError(getString(R.string.offline_storage_limit_invalid));
+                    return;
+                }
+                if (shelf.library != null) {
+                    shelf.library.setStorageLimitMb(megabytes);
+                    shelf.renderStorageSummary();
+                }
+                dismiss();
+            });
+        }
+    }
+
     private OfflineShelfAdapter.RowDetails rowDetails(final OfflineStore.Entry entry) {
         final DownloadMission mission = downloadManager == null ? null
                 : downloadManager.getOfflineMission(entry.id);
-        String label = getString(library.isCapacityFailure(entry.id)
-                ? R.string.offline_storage_full : stateText(entry.state));
+        int state = entry.storageFull
+                ? R.string.offline_storage_full_title : stateText(entry.state);
         if (entry.state == OfflineStore.State.DOWNLOADING) {
-            label = getString(mission == null ? R.string.offline_recovery_wait
-                    : mission.errCode == DownloadMission.ERROR_INSUFFICIENT_STORAGE
-                    || mission.errObject instanceof OfflineStore.StorageFullException
-                    ? R.string.offline_storage_full
+            state = mission == null ? R.string.offline_recovery_wait
+                    : OfflineDownloads.isStorageFull(mission) ? R.string.offline_storage_full_title
                     : mission.errCode != DownloadMission.ERROR_NOTHING ? R.string.offline_failed
                     : mission.running ? R.string.offline_downloading
                     : mission.enqueued && downloadManager.isMobileApprovalRequired(mission)
                     ? R.string.offline_mobile_confirm_wait
                     : mission.enqueued ? R.string.offline_network_wait
-                    : R.string.offline_interrupted);
+                    : R.string.offline_interrupted;
         }
         int progress = -1;
         if (entry.state == OfflineStore.State.IMPORTING
-                || entry.state == OfflineStore.State.DOWNLOADING) {
+                || entry.state == OfflineStore.State.DOWNLOADING && mission != null
+                && mission.running && mission.errCode == DownloadMission.ERROR_NOTHING) {
             final long total = mission == null ? 0 : mission.getLength();
             progress = total <= 0 ? -2 : (int) Math.min(100, 100.0 * mission.done / total);
         }
@@ -539,8 +724,24 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
                 ? OfflineThumbnailFiles.playLabel(entry)
                 : OfflineThumbnailFiles.isVideo(entry)
                 ? R.string.offline_video_copy : R.string.offline_audio_copy);
-        return new OfflineShelfAdapter.RowDetails(kind + " · " + label + " · "
-                + getString(R.string.offline_size, entry.bytes / 1_000_000.0), progress);
+        final String size = entry.bytes > 0 ? " · " + formatSize(entry.bytes) : "";
+        final String visible = entry.state == OfflineStore.State.READY
+                ? kind : getString(compactState(state));
+        return new OfflineShelfAdapter.RowDetails(visible + size,
+                kind + " · " + getString(state) + size, progress);
+    }
+
+    private static int compactState(final int state) {
+        if (state == R.string.offline_failed) {
+            return R.string.offline_failed_short;
+        } else if (state == R.string.offline_interrupted) {
+            return R.string.offline_interrupted_short;
+        } else if (state == R.string.offline_recovery_wait) {
+            return R.string.offline_recovery_short;
+        } else if (state == R.string.offline_mobile_confirm_wait) {
+            return R.string.offline_mobile_short;
+        }
+        return state;
     }
 
     private void showItemMenu(final OfflineStore.Entry entry, final View anchor,
@@ -550,6 +751,9 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
         }
         final PopupMenu menu = new PopupMenu(this, anchor);
         final int position = adapter.positionOf(entry.id);
+        if (!movementOnly && entry.state == OfflineStore.State.READY) {
+            menu.getMenu().add(Menu.NONE, R.id.action_switch_popup, 0, R.string.popup_player);
+        }
         if (position > 0) {
             menu.getMenu().add(Menu.NONE, R.id.offline_move_up, 0, R.string.offline_move_up);
         }
@@ -576,7 +780,9 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
                 return false;
             }
             final int id = item.getItemId();
-            if (id == R.id.offline_move_up || id == R.id.offline_move_down) {
+            if (id == R.id.action_switch_popup) {
+                requestSavedItem(entry, PlaybackRequest.POPUP);
+            } else if (id == R.id.offline_move_up || id == R.id.offline_move_down) {
                 commitMove(adapter.moveBy(entry.id, id == R.id.offline_move_up ? -1 : 1));
             } else if (id == R.id.offline_delete) {
                 confirmDelete(entry);
@@ -584,6 +790,23 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
                 if (id == R.id.offline_pause) {
                     pendingMobileConfirmationId = null;
                     downloadManager.pauseMission(mission);
+                } else if (mission.isFinished()) {
+                    // All bytes are local. Register them on the I/O scheduler without requiring
+                    // mobile approval or waiting for connectivity.
+                    final DownloadManager manager = downloadManager;
+                    change(() -> {
+                        if (manager.getOfflineMission(entry.id) != mission) {
+                            return;
+                        }
+                        manager.resumeMission(mission);
+                        if (OfflineDownloads.isStorageFull(mission)) {
+                            throw new OfflineStore.StorageFullException();
+                        }
+                        if (mission.errCode != DownloadMission.ERROR_NOTHING) {
+                            throw new IOException("Cannot finish offline save", mission.errObject);
+                        }
+                    });
+                    return true;
                 } else {
                     if (entry.id.equals(pendingMobileConfirmationId)) {
                         return true;
@@ -667,10 +890,13 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
         final boolean selecting = selection.isActive();
         final int count = selection.snapshot().size();
         selectionControls.setVisibility(selecting ? View.VISIBLE : View.GONE);
-        selectSaved.setVisibility(selecting ? View.GONE : View.VISIBLE);
-        selectSaved.setEnabled(!moving && !dragging && dragHolder == null);
-        playAll.setVisibility(selecting ? View.GONE : View.VISIBLE);
-        playableCount.setVisibility(selecting ? View.GONE : View.VISIBLE);
+        final int playbackControls = hasEntries && !selecting ? View.VISIBLE : View.GONE;
+        selectSaved.setVisibility(playbackControls);
+        selectSaved.setEnabled(playAll.isEnabled() && !moving && !dragging && dragHolder == null);
+        playAll.setVisibility(playbackControls);
+        // Play all already shows the number of ready items in the single-row layout.
+        playableCount.setVisibility(compactShelf ? View.GONE : playbackControls);
+        manage.setVisibility(selecting ? View.GONE : View.VISIBLE);
         manage.setEnabled(!selecting);
         selectedCount.setText(getString(R.string.offline_selected_count, count));
         playSelected.setEnabled(selecting && count > 0 && !moving && !dragging);
@@ -692,6 +918,7 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
 
     @Override protected void onSaveInstanceState(@NonNull final Bundle state) {
         state.putBoolean("offlinePendingCapacityError", pendingCapacityError);
+        state.putBoolean("offlineManageExpanded", settings.getVisibility() == View.VISIBLE);
         state.putBoolean("offlineSelecting", selection.isActive());
         state.putStringArrayList("offlineSelectedIds", new ArrayList<>(selection.snapshot()));
         super.onSaveInstanceState(state);
@@ -701,16 +928,21 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
         if (selection.isActive()) {
             return;
         }
+        if (selected == null) {
+            requestSavedQueue(() -> library.queueAll(), PlaybackRequest.ALL);
+        } else {
+            requestSavedItem(selected, PlaybackRequest.SINGLE);
+        }
+    }
+
+    private void requestSavedItem(final OfflineStore.Entry selected, final PlaybackRequest mode) {
         requestSavedQueue(() -> {
-            if (selected == null) {
-                return library.queueAll();
-            }
             final OfflineStore.Entry current = library.store().get(selected.id);
             if (current == null || current.state != OfflineStore.State.READY) {
                 throw new IOException("Saved item unavailable");
             }
             return library.queue(current);
-        }, selected != null, false);
+        }, mode);
     }
 
     private void playSelected(final List<String> ids) {
@@ -719,11 +951,11 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
         if (requested.isEmpty()) {
             return;
         }
-        requestSavedQueue(() -> library.queueSelected(requested), false, true);
+        requestSavedQueue(() -> library.queueSelected(requested), PlaybackRequest.SELECTED);
     }
 
     private void requestSavedQueue(final Callable<OfflinePlayQueue> build,
-                                   final boolean individual, final boolean selected) {
+                                   final PlaybackRequest mode) {
         if (!resumed || library == null || moving || dragging || dragHolder != null) {
             return;
         }
@@ -732,10 +964,14 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
                 .subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread())
                 .subscribe(queue -> {
                     if (resumed && request == playbackRequest) {
-                        if (selected && !queue.isEmpty()) {
+                        if (mode == PlaybackRequest.SELECTED && !queue.isEmpty()) {
                             cancelSelection();
                         }
-                        startSavedQueue(queue, individual);
+                        if (mode == PlaybackRequest.POPUP && !queue.isEmpty()) {
+                            openPopup(queue);
+                        } else {
+                            startSavedQueue(queue, mode == PlaybackRequest.SINGLE);
+                        }
                     }
                 }, error -> {
                     if (resumed && request == playbackRequest) {
@@ -754,6 +990,20 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
         } else {
             NavigationHelper.playOnBackgroundPlayer(this, queue, true, null, !individual);
             NavigationHelper.openPlayQueue(this);
+        }
+    }
+
+    private void openPopup(final OfflinePlayQueue requested) {
+        final Player player = playerService == null ? null : playerService.getPlayer();
+        final var current = player == null ? null : player.getPlayQueue();
+        if (current != null && current.getItem() != null
+                && requested.getItem().getUrl().equals(current.getItem().getUrl())) {
+            if (PermissionHelper.isPopupEnabledElseAsk(this)) {
+                player.setRecovery();
+                NavigationHelper.playOnPopupPlayer(this, current, true, player);
+            }
+        } else {
+            NavigationHelper.playOnPopupPlayer(this, requested, false);
         }
     }
 
@@ -804,16 +1054,24 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
     }
 
     private void confirmDelete(@Nullable final OfflineStore.Entry entry) {
-        new AlertDialog.Builder(this).setTitle(R.string.offline_delete_title)
+        // A download or import may arrive while the dialog is visible. Only the items the
+        // user saw when opening it belong to this confirmation.
+        final List<OfflineStore.Entry> targets = entry == null
+                ? adapter.snapshot() : List.of(entry);
+        if (targets.isEmpty()) {
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(entry == null
+                        ? getResources().getQuantityString(R.plurals.offline_delete_all_title,
+                                targets.size(), targets.size())
+                        : getString(R.string.offline_delete_title))
                 .setMessage(R.string.offline_delete_message)
                 .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton(R.string.delete, (dialog, which) -> change(() -> {
-                    if (entry == null) {
-                        for (final OfflineStore.Entry item : library.store().list()) {
-                            deleteItem(item);
-                        }
-                    } else {
-                        deleteItem(entry);
+                .setPositiveButton(entry == null ? R.string.offline_delete_all : R.string.delete,
+                        (dialog, which) -> change(() -> {
+                    for (final OfflineStore.Entry item : targets) {
+                        deleteItem(item);
                     }
                 })).show();
     }
@@ -832,6 +1090,7 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
             downloadManager.deleteMission(mission, true);
         }
         library.store().delete(entry.id);
+        OfflineSaveNotifications.clearFailure(this, entry.id);
     }
 
     private void change(final LocalAction action) {
@@ -866,8 +1125,11 @@ public final class OfflineLibraryActivity extends AppCompatActivity {
     public static final class CapacityDialog extends DialogFragment {
         @NonNull
         @Override public Dialog onCreateDialog(@Nullable final Bundle savedInstanceState) {
-            return new AlertDialog.Builder(requireContext()).setTitle(R.string.offline_library)
+            return new AlertDialog.Builder(requireContext())
+                    .setTitle(R.string.offline_storage_full_title)
                     .setMessage(R.string.offline_storage_full)
+                    .setNeutralButton(R.string.offline_storage_limit, (dialog, which) ->
+                            ((OfflineLibraryActivity) requireActivity()).showStorageLimitSetting())
                     .setPositiveButton(android.R.string.ok, null).create();
         }
     }

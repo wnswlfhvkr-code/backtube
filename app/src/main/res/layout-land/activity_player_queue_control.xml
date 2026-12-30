@@ -338,6 +338,7 @@
                     app:switchPadding="8dp" />
 
                 <View
+                    android:id="@+id/auto_queue_divider"
                     android:layout_width="1dp"
                     android:layout_height="24dp"
                     android:layout_marginStart="16dp"
@@ -360,7 +361,7 @@
         </HorizontalScrollView>
     </RelativeLayout>
 
-    <LinearLayout
+    <org.schabi.newpipe.views.PlaybackTimeBar
         android:id="@+id/progress_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -418,5 +419,5 @@
             android:textAllCaps="true"
             android:textColor="?attr/colorAccent"
             android:visibility="gone" />
-    </LinearLayout>
+    </org.schabi.newpipe.views.PlaybackTimeBar>
 </RelativeLayout>

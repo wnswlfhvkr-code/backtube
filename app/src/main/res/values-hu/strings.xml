@@ -797,8 +797,6 @@
     <string name="channel_tab_likes">Kedvelések</string>
     <string name="migration_info_6_7_title">SoundCloud Top 50 oldal eltávolítva</string>
     <string name="migration_info_6_7_message">A SoundCloud megszüntette az eredeti Top 50-es listákat. A megfelelő lap el lett távolítva a főoldalról.</string>
-    <string name="migration_info_7_8_title">YouTube „felkapott lapok” eltávolítva</string>
-    <string name="migration_info_7_8_message">A YouTube 2025. július 21-től megszüntette a „felkapott” oldalt. A NewPipe a korábbi alapértelmezett „felkapott” oldalt felkapott élő közvetítésekkel helyettesítette.\n\nA „Beállítások &gt; Tartalom &gt; Főoldal tartalma” menüpontban különböző felkapott lapokat is kiválaszthat.</string>
     <string name="trending_gaming">Felkapott játékok</string>
     <string name="trending_podcasts">Felkapott podcastok</string>
     <string name="trending_movies">Felkapott filmek és sorozatok</string>

@@ -173,14 +173,25 @@ public class ActiveSessionResumeTest {
             throws Exception {
         SavedPlaybackTestSupport.runOnMain(() -> NavigationHelper.playOnBackgroundPlayer(
                 context, queue, true));
-        assertTrue(SavedPlaybackTestSupport.waitFor(() -> SavedPlaybackTestSupport.callOnMain(
-                () -> player.getExoPlayer() != null
-                        && player.getExoPlayer().getPlaybackState()
+        // Freeze the clock as soon as this selection has requested playback. Waiting for READY
+        // and then posting a separate pause allowed real audio to advance past the assertion.
+        assertTrue("fresh selection was not accepted", SavedPlaybackTestSupport.waitFor(() ->
+                SavedPlaybackTestSupport.callOnMain(() -> {
+                    if (player.getExoPlayer() == null || !player.getPlayWhenReady()
+                            || !queue.equalStreamsAndIndex(player.getPlayQueue())) {
+                        return false;
+                    }
+                    player.pause();
+                    return true;
+                }), 30));
+        assertTrue("selected media was not prepared", SavedPlaybackTestSupport.waitFor(() ->
+                SavedPlaybackTestSupport.callOnMain(() -> player.getExoPlayer().getPlaybackState()
                         == com.google.android.exoplayer2.Player.STATE_READY
-                        && player.getExoPlayer().getCurrentPosition() < 1000), 10));
-        SavedPlaybackTestSupport.runOnMain(player::pause);
-        assertTrue(SavedPlaybackTestSupport.callOnMain(
-                () -> player.getExoPlayer().getCurrentPosition() < 1000));
+                        && player.getExoPlayer().getCurrentMediaItemIndex() == queue.getIndex()),
+                30));
+        final long position = SavedPlaybackTestSupport.callOnMain(
+                () -> player.getExoPlayer().getCurrentPosition());
+        assertTrue("fresh position: " + position, position >= 0 && position < 1000);
     }
 
     private OfflinePlayQueue queue() {

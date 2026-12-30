@@ -827,8 +827,6 @@
     <string name="channel_tab_likes">Agradessimentos</string>
     <string name="migration_info_6_7_title">Pàgina Top 50 de SoundCloud bogada</string>
     <string name="migration_info_6_7_message">SoundCloud at abbandonadu sos gràficos Top 50 originales. S\'ischeda currispondente est istada bogada dae sa pàgina printzipale tua.</string>
-    <string name="migration_info_7_8_title">Tendèntzias cumbinadas de YouTube bogadas</string>
-    <string name="migration_info_7_8_message">YouTube at abbandonadu sa pàgina de sas tendèntzias cumbinadas in su 21 de trìulas de su 2025. NewPipe at sostituidu sa pàgina de sas tendèntzias printzipales cun sas diretas de tendèntzia.\n\nPodes fintzas seletzionare pàginas de sas tendèntzias diferentes in \"Impostatziones &gt; Cuntenutos &gt; Cuntenutu de sa pàgina printzipale\".</string>
     <string name="trending_gaming">Giogos de tendèntzia</string>
     <string name="trending_podcasts">Podcasts de tendèntzia</string>
     <string name="trending_movies">Films e programmas de tendèntzia</string>

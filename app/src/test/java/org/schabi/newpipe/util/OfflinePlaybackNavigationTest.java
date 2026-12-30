@@ -31,6 +31,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
+import org.schabi.newpipe.offline.OfflineTestStorage;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.MainActivity;
 import org.schabi.newpipe.fragments.detail.VideoDetailFragment;
@@ -71,7 +72,7 @@ public class OfflinePlaybackNavigationTest {
         resetLibrary();
         context = mock(Context.class);
         when(context.getApplicationContext()).thenReturn(context);
-        when(context.getFilesDir()).thenReturn(temporary.getRoot());
+        OfflineTestStorage.attachTo(context, temporary.getRoot());
         when(context.getString(R.string.offline_saved_copy)).thenReturn("Saved copy");
         final OfflineLibrary library = OfflineLibrary.get(context);
         entry = library.store().create("Saved requested track", "https://example.invalid/origin",

@@ -67,6 +67,7 @@ import org.schabi.newpipe.databinding.InstanceSpinnerLayoutBinding;
 import org.schabi.newpipe.databinding.ToolbarLayoutBinding;
 import org.schabi.newpipe.error.ErrorUtil;
 import org.schabi.newpipe.extractor.NewPipe;
+import org.schabi.newpipe.extractor.ServiceList;
 import org.schabi.newpipe.extractor.StreamingService;
 import org.schabi.newpipe.extractor.comments.CommentsInfoItem;
 import org.schabi.newpipe.extractor.exceptions.ExtractionException;
@@ -82,8 +83,9 @@ import org.schabi.newpipe.player.Player;
 import org.schabi.newpipe.player.event.OnKeyDownListener;
 import org.schabi.newpipe.player.helper.PlayerHolder;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
-import org.schabi.newpipe.settings.UpdateSettingsFragment;
 import org.schabi.newpipe.settings.migration.MigrationManager;
+import org.schabi.newpipe.settings.tabs.KioskMenu;
+import org.schabi.newpipe.settings.tabs.Tab;
 import org.schabi.newpipe.util.Constants;
 import org.schabi.newpipe.util.DeviceUtils;
 import org.schabi.newpipe.util.KioskTranslator;
@@ -91,7 +93,6 @@ import org.schabi.newpipe.util.Localization;
 import org.schabi.newpipe.util.NavigationHelper;
 import org.schabi.newpipe.util.PeertubeHelper;
 import org.schabi.newpipe.util.PermissionHelper;
-import org.schabi.newpipe.util.ReleaseVersionUtil;
 import org.schabi.newpipe.util.RootBackExit;
 import org.schabi.newpipe.util.SerializedCache;
 import org.schabi.newpipe.util.ServiceHelper;
@@ -101,6 +102,7 @@ import org.schabi.newpipe.views.FocusOverlayView;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 public class MainActivity extends AppCompatActivity {
@@ -125,6 +127,9 @@ public class MainActivity extends AppCompatActivity {
     private static final int ITEM_ID_DOWNLOADS = -4;
     private static final int ITEM_ID_HISTORY = -5;
     private static final int ITEM_ID_OFFLINE_LIBRARY = -6;
+    private static final int ITEM_ID_POPULAR_VIDEOS = -7;
+
+    private Map<Integer, Tab.KioskTab> drawerKiosks = Map.of();
 
     private final RootBackExit rootBackExit = new RootBackExit();
     private final Handler exitHandler = new Handler(Looper.getMainLooper());
@@ -198,11 +203,6 @@ public class MainActivity extends AppCompatActivity {
             // if this is enabled by the user.
             NotificationWorker.initialize(this);
         }
-        if (!UpdateSettingsFragment.wasUserAskedForConsent(this)
-                && !App.getInstance().isFirstRun()
-                && ReleaseVersionUtil.INSTANCE.isReleaseApk()) {
-            UpdateSettingsFragment.askForConsentToUpdateChecks(this);
-        }
 
         MigrationManager.showUserInfoIfPresent(this);
     }
@@ -211,15 +211,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onPostCreate(final Bundle savedInstanceState) {
         super.onPostCreate(savedInstanceState);
 
-        final App app = App.getInstance();
-
-        if (sharedPreferences.getBoolean(app.getString(R.string.update_app_key), false)
-                && sharedPreferences
-                .getBoolean(app.getString(R.string.update_check_consent_key), false)) {
-            // Start the worker which is checking all conditions
-            // and eventually searching for a new version.
-            NewVersionWorker.enqueueNewVersionCheckingWork(app, false);
-        }
+        NewVersionWorker.enqueueIfEnabled(this);
     }
 
     @Override
@@ -297,15 +289,22 @@ public class MainActivity extends AppCompatActivity {
         final int currentServiceId = ServiceHelper.getSelectedServiceId(this);
         final StreamingService service = NewPipe.getService(currentServiceId);
 
-        int kioskMenuItemId = 0;
-
-        for (final String ks : service.getKioskList().getAvailableKiosks()) {
+        if (currentServiceId == ServiceList.YouTube.getServiceId()) {
             drawerLayoutBinding.navigation.getMenu()
-                    .add(R.id.menu_kiosks_group, kioskMenuItemId, 0, KioskTranslator
-                            .getTranslatedKioskName(ks, this))
-                    .setIcon(KioskTranslator.getKioskIcon(ks));
-            kioskMenuItemId++;
+                    .add(R.id.menu_tabs_group, ITEM_ID_POPULAR_VIDEOS, ORDER,
+                            R.string.popular_videos)
+                    .setIcon(R.drawable.ic_whatshot);
         }
+
+        drawerKiosks = KioskMenu.entries(currentServiceId,
+                service.getKioskList().getAvailableKiosks());
+        drawerKiosks.forEach((menuId, kiosk) -> {
+            final String id = kiosk.getKioskId();
+            drawerLayoutBinding.navigation.getMenu()
+                    .add(R.id.menu_kiosks_group, menuId, ORDER,
+                            KioskTranslator.getTranslatedKioskName(id, this))
+                    .setIcon(KioskTranslator.getKioskIcon(id));
+        });
 
         //Settings and About
         drawerLayoutBinding.navigation.getMenu()
@@ -367,6 +366,9 @@ public class MainActivity extends AppCompatActivity {
             case ITEM_ID_DOWNLOADS:
                 NavigationHelper.openDownloads(this);
                 break;
+            case ITEM_ID_POPULAR_VIDEOS:
+                NavigationHelper.openPopularVideos(getSupportFragmentManager());
+                break;
             case ITEM_ID_HISTORY:
                 NavigationHelper.openStatisticFragment(getSupportFragmentManager());
                 break;
@@ -374,15 +376,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void kioskSelected(final MenuItem item) throws ExtractionException {
-        final StreamingService currentService = ServiceHelper.getSelectedService(this);
-        int kioskMenuItemId = 0;
-        for (final String kioskId : currentService.getKioskList().getAvailableKiosks()) {
-            if (kioskMenuItemId == item.getItemId()) {
-                NavigationHelper.openKioskFragment(getSupportFragmentManager(),
-                        currentService.getServiceId(), kioskId);
-                break;
-            }
-            kioskMenuItemId++;
+        final Tab.KioskTab kiosk = drawerKiosks.get(item.getItemId());
+        if (kiosk != null) {
+            NavigationHelper.openKioskFragment(getSupportFragmentManager(),
+                    kiosk.getKioskServiceId(), kiosk.getKioskId());
         }
     }
 
@@ -417,6 +414,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void toggleServices() {
         servicesShown = !servicesShown;
+        drawerKiosks = Map.of();
 
         drawerLayoutBinding.navigation.getMenu().removeGroup(R.id.menu_services_group);
         drawerLayoutBinding.navigation.getMenu().removeGroup(R.id.menu_tabs_group);
@@ -517,6 +515,7 @@ public class MainActivity extends AppCompatActivity {
         // Change the date format to match the selected language on resume
         Localization.initPrettyTime(Localization.resolvePrettyTime());
         super.onResume();
+        Localization.synchronizeExtractorLocalization(this);
 
         // Close drawer on return, and don't show animation,
         // so it looks like the drawer isn't open when the user returns to MainActivity

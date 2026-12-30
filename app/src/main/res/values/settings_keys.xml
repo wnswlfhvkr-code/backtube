@@ -507,11 +507,14 @@
     </string-array>
 
     <!-- Updates -->
-    <string name="update_check_consent_key">update_check_consent_key</string>
-    <string name="update_app_key">update_app_key</string>
+    <string name="update_app_key">backtube_update_app</string>
+    <string name="installed_update_key">backtube_installed_version</string>
+    <string name="local_update_key">backtube_update_apk</string>
+    <string name="update_action_key">backtube_update_action</string>
+    <string name="github_releases_key">backtube_github_releases</string>
     <string name="manual_update_key">manual_update_key</string>
     <string name="update_pref_screen_key">update_pref_screen_key</string>
-    <string name="update_expiry_key">update_expiry_key</string>
+    <string name="update_expiry_key">backtube_update_expiry</string>
 
     <!-- Localizations   -->
     <string name="default_localization_key">system</string>

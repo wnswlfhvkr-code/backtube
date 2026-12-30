@@ -37,6 +37,101 @@ public class OfflineStoreTest {
                 "content://test/recording", "audio/wav");
     }
 
+    @Test public void raisedLimitAllowsMoreOfflineDataImmediately() throws Exception {
+        final OfflineStore.Entry existing = create();
+        store.copy(existing.id, new ByteArrayInputStream(new byte[90]));
+        assertThrows(OfflineStore.StorageFullException.class,
+                () -> store.beginDownload("Download", "", 0, "audio/wav", 20));
+
+        store.setLimitBytes(120);
+        assertEquals(120, store.limitBytes());
+        store.checkImportSize(30);
+        assertThrows(OfflineStore.StorageFullException.class, () -> store.checkImportSize(31));
+
+        final OfflineStore.Entry download =
+                store.beginDownload("Download", "", 0, "audio/wav", 20);
+        store.checkGrowth(download.id, 30);
+        assertThrows(OfflineStore.StorageFullException.class,
+                () -> store.checkGrowth(download.id, 31));
+    }
+
+    @Test public void loweringLimitKeepsSavedDataAndBlocksNewWrites() throws Exception {
+        final OfflineStore.Entry existing = create();
+        store.copy(existing.id, new ByteArrayInputStream(new byte[90]));
+        final OfflineStore.Entry queued = create();
+
+        store.setLimitBytes(80);
+
+        assertEquals(OfflineStore.State.READY, store.get(existing.id).state);
+        assertEquals(90, store.file(existing).length());
+        assertThrows(OfflineStore.StorageFullException.class, this::create);
+        assertThrows(OfflineStore.StorageFullException.class,
+                () -> store.copy(queued.id, new ByteArrayInputStream(new byte[1])));
+        assertEquals(90, store.usedBytes());
+        assertEquals(store.file(existing), store.retain(existing.id));
+    }
+
+    @Test public void quotaReducedBetweenLastByteAndRegistrationIsRecoverable() throws Exception {
+        final OfflineStore.Entry existing = create();
+        store.copy(existing.id, new ByteArrayInputStream(new byte[40]));
+        final OfflineStore.Entry download =
+                store.beginDownload("Received", "", 0, "audio/wav", 60);
+        assertTrue(store.claimDownload(download.id));
+        try (var output = new java.io.FileOutputStream(store.file(download))) {
+            store.checkGrowth(download.id, 60);
+            output.write(new byte[60]);
+        }
+        store.setLimitBytes(99);
+        assertThrows(OfflineStore.StorageFullException.class,
+                () -> store.finishDownload(download.id));
+        assertEquals(100, store.usedBytes());
+        assertEquals(OfflineStore.State.DOWNLOADING, store.get(download.id).state);
+        assertEquals(60, store.file(download).length());
+        assertEquals(OfflineStore.State.READY, store.get(existing.id).state);
+        assertFalse(store.claimDownload(download.id));
+
+        final var restored = new OfflineStore(root, 99);
+        assertThrows(OfflineStore.StorageFullException.class,
+                () -> restored.finishDownload(download.id));
+        restored.setLimitBytes(100);
+        restored.finishDownload(download.id);
+        restored.finishDownload(download.id);
+        assertEquals(100, restored.usedBytes());
+        assertEquals(2, restored.list().size());
+        assertEquals(existing.id, restored.list().get(0).id);
+        assertEquals(download.id, restored.list().get(1).id);
+        assertEquals(OfflineStore.State.READY, restored.get(download.id).state);
+    }
+
+    @Test public void quotaReducedJustBeforeImportCommitKeepsOnlyTheExistingFile()
+            throws Exception {
+        final OfflineStore.Entry existing = create();
+        store.copy(existing.id, new ByteArrayInputStream(new byte[50]));
+        final OfflineStore.Entry importing = create();
+        final ByteArrayInputStream source = new ByteArrayInputStream(new byte[49]) {
+            @Override public synchronized int read(final byte[] buffer, final int offset,
+                                                   final int count) {
+                final int read = super.read(buffer, offset, count);
+                if (read < 0) {
+                    store.setLimitBytes(90);
+                }
+                return read;
+            }
+        };
+        assertThrows(OfflineStore.StorageFullException.class,
+                () -> store.copy(importing.id, source));
+        assertEquals(OfflineStore.State.FAILED, store.get(importing.id).state);
+        assertEquals(50, store.usedBytes());
+        assertEquals(50, store.file(existing).length());
+        assertFalse(store.file(importing).exists());
+        store.setLimitBytes(99);
+        assertTrue(store.prepareRetry(importing.id));
+        store.copy(importing.id, new ByteArrayInputStream(new byte[49]));
+        assertEquals(OfflineStore.State.READY, store.get(importing.id).state);
+        assertEquals(2, store.list().size());
+        assertEquals(99, store.usedBytes());
+    }
+
     @Test public void manualOrderSurvivesReopenAndNewSavesAppend() throws Exception {
         final OfflineStore.Entry first = create();
         final OfflineStore.Entry second = create();
@@ -152,6 +247,61 @@ public class OfflineStoreTest {
         assertEquals(20, store.file(entry).length());
     }
 
+    @Test public void damagedMetadataDoesNotHideHealthySavesOrDeleteRecoverableBytes()
+            throws Exception {
+        final OfflineStore.Entry first = create();
+        final OfflineStore.Entry broken = create();
+        final OfflineStore.Entry last = create();
+        for (final var entry : java.util.List.of(first, broken, last)) {
+            store.copy(entry.id, new ByteArrayInputStream(new byte[15]));
+        }
+        final File metadata = new File(root, broken.id + ".properties");
+        final byte[] backup = Files.readAllBytes(metadata.toPath());
+        final File media = store.file(broken);
+        final File unclaimed = new File(root, "unclaimed.media");
+        Files.write(unclaimed.toPath(), new byte[]{1, 2});
+        Files.writeString(metadata.toPath(), "id=" + broken.id + "\nstate=UNRECOGNIZED\n");
+        final String damagedText = Files.readString(metadata.toPath());
+        store = new OfflineStore(root, 100);
+        assertTrue(store.hasUnreadableSaves());
+        assertEquals(2, store.list().size());
+        assertEquals(first.id, store.list().get(0).id);
+        assertEquals(last.id, store.list().get(1).id);
+        assertNull(store.find(0, broken.localUrl()));
+        assertTrue(unclaimed.exists());
+        assertEquals(47, store.usedBytes());
+        store.move(last.id, -1);
+        store = new OfflineStore(root, 100);
+        assertEquals(last.id, store.list().get(0).id);
+        assertEquals(damagedText, Files.readString(metadata.toPath()));
+        assertEquals(15, media.length());
+        Files.write(metadata.toPath(), backup);
+        store = new OfflineStore(root, 100);
+        assertFalse(store.hasUnreadableSaves());
+        assertFalse(unclaimed.exists());
+        assertEquals(3, store.list().size());
+        assertEquals(last.id, store.list().get(0).id);
+        assertEquals(broken.id, store.list().get(1).id);
+        assertEquals(first.id, store.list().get(2).id);
+        assertEquals(OfflineStore.State.READY, store.get(broken.id).state);
+    }
+
+    @Test public void mismatchedMetadataCannotClaimAnotherSavesIdentityOrOrphanItsFile()
+            throws Exception {
+        final OfflineStore.Entry mine = create();
+        final OfflineStore.Entry unrelated = create();
+        store.copy(mine.id, new ByteArrayInputStream(new byte[12]));
+        store.copy(unrelated.id, new ByteArrayInputStream(new byte[16]));
+        final File broken = new File(root, unrelated.id + ".properties");
+        Files.writeString(broken.toPath(),
+                "id=" + mine.id + "\nstate=READY\ntitle=Wrong title\nbytes=16\n");
+        store = new OfflineStore(root, 100);
+        assertEquals(1, store.list().size());
+        assertEquals(mine.title, store.find(0, mine.localUrl()).title);
+        assertEquals(16, store.file(unrelated).length());
+        assertTrue(broken.exists());
+    }
+
     @Test public void validOrderReopensWithoutRequiringAnOrderWrite() throws Exception {
         final OfflineStore.Entry first = create();
         final OfflineStore.Entry second = create();
@@ -239,6 +389,39 @@ public class OfflineStoreTest {
         assertEquals(OfflineStore.State.FAILED, store.list().get(0).state);
         assertNull(store.find(0, entry.origin));
         assertEquals(0, store.usedBytes());
+    }
+
+    @Test public void sourceCloseFailureMustNeverExposeATemporaryReadyFile() throws Exception {
+        final OfflineStore.Entry entry = create();
+        final var input = new ByteArrayInputStream(new byte[9]) {
+            private OfflineStore.State observed;
+
+            @Override public void close() throws IOException {
+                observed = store.get(entry.id).state;
+                throw new IOException("Source provider rejected the transfer");
+            }
+        };
+        assertThrows(IOException.class, () -> store.copy(entry.id, input));
+        assertEquals(OfflineStore.State.IMPORTING, input.observed);
+        assertEquals(OfflineStore.State.FAILED, store.get(entry.id).state);
+        assertEquals(0, store.usedBytes());
+        assertNull(store.find(0, entry.localUrl()));
+    }
+
+    @Test public void rejectedStaleCopyClosesInputWithoutChangingExistingMedia() throws Exception {
+        final OfflineStore.Entry entry = create();
+        store.copy(entry.id, new ByteArrayInputStream(new byte[11]));
+        final var input = new ByteArrayInputStream(new byte[9]) {
+            private int closes;
+
+            @Override public void close() {
+                closes++;
+            }
+        };
+        assertThrows(IOException.class, () -> store.copy(entry.id, input));
+        assertEquals(1, input.closes);
+        assertEquals(OfflineStore.State.READY, store.get(entry.id).state);
+        assertEquals(11, store.usedBytes());
     }
 
     @Test public void savedCopySurvivesMoreThanEightDaysAndReopen() throws Exception {

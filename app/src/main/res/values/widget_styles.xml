@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_accent">#FFFF6067</color>
+    <color name="widget_text">#FFF9F9FB</color>
+    <color name="widget_subtext">#FFCECED8</color>
+
+    <!-- The launcher inflates framework widgets, so all tints must be platform attributes. -->
+    <style name="PlaybackWidgetButton">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:background">@drawable/widget_touch</item>
+        <item name="android:padding">10dp</item>
+        <item name="android:tint">@color/widget_text</item>
+    </style>
+
+    <style name="PlaybackWidgetButton.Toggle">
+        <item name="android:background">@drawable/widget_toggle</item>
+        <item name="android:padding">8dp</item>
+        <item name="android:tint">#FF191921</item>
+    </style>
+
+    <style name="PlaybackWidgetButton.Stop">
+        <item name="android:padding">11dp</item>
+        <item name="android:tint">@color/widget_subtext</item>
+    </style>
+
+    <style name="PlaybackWidgetArrow">
+        <item name="android:layout_width">24dp</item>
+        <item name="android:layout_height">24dp</item>
+        <item name="android:tint">@color/widget_subtext</item>
+    </style>
+
+    <style name="PlaybackWidgetText">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:textColor">@color/widget_text</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+</resources>

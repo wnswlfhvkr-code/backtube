@@ -804,13 +804,11 @@
     <string name="trending_movies">Pašlaik populāras filmas un TV raidījumi</string>
     <string name="trending_podcasts">Pašlaik populāri raidieraksti</string>
     <string name="trending_gaming">Pašlaik populārs spēļu nozarē</string>
-    <string name="migration_info_7_8_message">YouTube pārtrauca piedāvāt apvienoto pašlaik populārs lapu kopš 2025. gada 21. jūlija. NewPipe aizstāja noklusējuma pašlaik populārs lapu ar pašlaik populāras tiešraides.\n\nJūs variet atlasīt arī citas pašlaik populārs lapas zem \"Iestatījumi &gt; Saturs &gt; Galvenā lapa\".</string>
     <string name="delete_file">Dzēst datni</string>
     <string name="delete_entry">Dzēst ierakstu</string>
     <string name="entry_deleted">Ieraksts dzēsts</string>
     <string name="feed_group_page_summary">Abonementu grupu</string>
     <string name="select_a_feed_group">Atlasiet abonementu grupu</string>
-    <string name="migration_info_7_8_title">YouTube likvidēja apvienoto pašlaik populārs</string>
     <string name="permission_display_over_apps_permission_name">“Ļaut rādīt virs citām lietotnēm”</string>
     <string name="search_with_service_name">Meklēt %1$s</string>
     <string name="search_with_service_name_and_filter">Meklēt %1$s (%2$s)</string>

@@ -14,6 +14,9 @@ import org.schabi.newpipe.database.stream.StreamStatisticsEntry;
 import org.schabi.newpipe.ktx.ViewUtils;
 import org.schabi.newpipe.local.LocalItemBuilder;
 import org.schabi.newpipe.local.history.HistoryRecordManager;
+import org.schabi.newpipe.offline.OfflineLibrary;
+import org.schabi.newpipe.offline.OfflineStore;
+import org.schabi.newpipe.offline.OfflineStreamList;
 import org.schabi.newpipe.util.DependentPreferenceHelper;
 import org.schabi.newpipe.util.Localization;
 import org.schabi.newpipe.util.ServiceHelper;
@@ -75,8 +78,9 @@ public class LocalStatisticStreamItemHolder extends LocalItemHolder {
                 // watchCount
                 Localization.shortViewCount(itemBuilder.getContext(), entry.getWatchCount()),
                 dateTimeFormatter.format(entry.getLatestAccessDate()),
-                // serviceName
-                ServiceHelper.getNameOfServiceById(entry.getStreamEntity().getServiceId()));
+                OfflineStore.isLocalUrl(entry.getStreamEntity().getUrl()) ? null
+                        : ServiceHelper.getNameOfServiceById(
+                                entry.getStreamEntity().getServiceId()));
     }
 
     @Override
@@ -88,8 +92,11 @@ public class LocalStatisticStreamItemHolder extends LocalItemHolder {
         }
         final StreamStatisticsEntry item = (StreamStatisticsEntry) localItem;
 
-        itemVideoTitleView.setText(item.getStreamEntity().getTitle());
-        itemUploaderView.setText(item.getStreamEntity().getUploader());
+        final var stream = item.getStreamEntity();
+        itemVideoTitleView.setText(stream.getTitle());
+        itemUploaderView.setText(OfflineStore.isLocalUrl(stream.getUrl())
+                ? OfflineStreamList.label(itemBuilder.getContext(), stream.getUrl())
+                : stream.getUploader());
 
         if (item.getStreamEntity().getDuration() > 0) {
             itemDurationView.
@@ -118,7 +125,7 @@ public class LocalStatisticStreamItemHolder extends LocalItemHolder {
 
         // Default thumbnail is shown on error, while loading and if the url is empty
         CoilHelper.INSTANCE.loadThumbnail(itemThumbnailView,
-                item.getStreamEntity().getThumbnailUrl());
+                OfflineLibrary.isUnavailable(stream.getUrl()) ? null : stream.getThumbnailUrl());
 
         itemView.setOnClickListener(view -> {
             if (itemBuilder.getOnItemSelectedListener() != null) {

@@ -37,7 +37,7 @@ public class OfflineStreamInfoRoutingTest {
         resetLibrary();
         final App app = mock(App.class);
         when(app.getApplicationContext()).thenReturn(app);
-        when(app.getFilesDir()).thenReturn(temporary.getRoot());
+        OfflineTestStorage.attachTo(app, temporary.getRoot());
         when(app.getString(R.string.offline_saved_copy)).thenReturn("Saved copy");
         applications = mockStatic(App.class);
         applications.when(App::getInstance).thenReturn(app);

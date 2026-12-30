@@ -6,6 +6,7 @@ import static org.schabi.newpipe.player.PlaybackTestUi.findNodeByText;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -301,14 +302,25 @@ public class PersonalPlaybackTest {
         if ("seed".equals(restartPhase)) {
             final org.schabi.newpipe.offline.OfflineStore.Entry saved = library.importUri(
                     Uri.fromFile(localAudio), "Generated saved WAV", "", 0, "audio/wav");
-            final org.schabi.newpipe.offline.OfflineStore.Entry legacyExpired = library.importUri(
-                    Uri.fromFile(localAudio), "Generated legacy saved WAV", "", 0, "audio/wav");
-            assertTrue("asynchronous save did not finish", waitFor(() -> callOnMain(() ->
-                    library.store().get(saved.id).state
-                            == org.schabi.newpipe.offline.OfflineStore.State.READY
-                    && library.store().get(legacyExpired.id).state
-                            == org.schabi.newpipe.offline.OfflineStore.State.READY), 15));
+            // Importing the same URI twice intentionally returns one record. Use different
+            // files so the legacy EXPIRED case cannot overwrite the READY case.
+            final File legacyAudio = SavedPlaybackTestSupport.createSilentWav(context, 6);
+            final org.schabi.newpipe.offline.OfflineStore.Entry legacyExpired;
+            try {
+                legacyExpired = library.importUri(Uri.fromFile(legacyAudio),
+                        "Generated legacy saved WAV", "", 0, "audio/wav");
+                assertNotEquals(saved.id, legacyExpired.id);
+                assertTrue("asynchronous save did not finish", waitFor(() -> callOnMain(() ->
+                        library.store().get(saved.id).state
+                                == org.schabi.newpipe.offline.OfflineStore.State.READY
+                        && library.store().get(legacyExpired.id).state
+                                == org.schabi.newpipe.offline.OfflineStore.State.READY), 15));
+                assertEquals(legacyAudio.length(), library.store().file(legacyExpired).length());
+            } finally {
+                legacyAudio.delete();
+            }
             assertTrue("saving removed original file", localAudio.isFile());
+            assertEquals(localAudio.length(), library.store().file(saved).length());
             new LastPlaybackSessionStore(PreferenceManager.getDefaultSharedPreferences(context))
                     .save(library.queue(saved), 1000, Player.REPEAT_MODE_ONE);
             fixture.edit().putString("saved", saved.id).putString("legacyExpired", legacyExpired.id)
@@ -341,10 +353,14 @@ public class PersonalPlaybackTest {
                 "settings get global airplane_mode_on").trim());
         final String savedId = fixture.getString("saved", "");
         final String legacyExpiredId = fixture.getString("legacyExpired", "");
+        assertNotEquals(savedId, legacyExpiredId);
         final org.schabi.newpipe.offline.OfflineStore.Entry saved = library.store().get(savedId);
         final org.schabi.newpipe.offline.OfflineStore.Entry legacyExpired =
                 library.store().get(legacyExpiredId);
         assertTrue("completed save missing after restart", saved != null);
+        assertTrue("legacy save missing after restart", legacyExpired != null);
+        assertNotEquals(saved.title, legacyExpired.title);
+        assertNotEquals(saved.bytes, legacyExpired.bytes);
         assertEquals(org.schabi.newpipe.offline.OfflineStore.State.READY, saved.state);
         assertEquals(0, saved.expiresAt);
         assertEquals(org.schabi.newpipe.offline.OfflineStore.State.READY, legacyExpired.state);
@@ -399,6 +415,9 @@ public class PersonalPlaybackTest {
         runOnMain(service::destroyPlayerAndStopService);
         assertTrue("deleted bytes not removed after reader release", waitFor(
                 () -> !savedFile.exists(), 10));
+        assertEquals(org.schabi.newpipe.offline.OfflineStore.State.READY,
+                library.store().get(legacyExpired.id).state);
+        assertEquals(legacyExpired.bytes, library.store().file(legacyExpired).length());
         library.store().delete(legacyExpired.id);
         fixture.edit().clear().commit();
     }

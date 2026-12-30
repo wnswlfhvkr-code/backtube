@@ -2,19 +2,26 @@ package org.schabi.newpipe.util;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.provider.Settings;
 import android.text.Html;
 import android.widget.Toast;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.fragment.app.DialogFragment;
+import androidx.fragment.app.FragmentActivity;
 
 import org.schabi.newpipe.App;
 import org.schabi.newpipe.R;
@@ -24,6 +31,7 @@ public final class PermissionHelper {
     public static final int POST_NOTIFICATIONS_REQUEST_CODE = 779;
     public static final int DOWNLOAD_DIALOG_REQUEST_CODE = 778;
     public static final int DOWNLOADS_REQUEST_CODE = 777;
+    private static final String POPUP_PERMISSION = "popup_permission";
 
     private PermissionHelper() { }
 
@@ -100,83 +108,73 @@ public final class PermissionHelper {
     }
 
     /**
-     * In order to be able to draw over other apps,
-     * the permission android.permission.SYSTEM_ALERT_WINDOW have to be granted.
-     * <p>
-     * On < API 23 (MarshMallow) the permission was granted
-     * when the user installed the application (via AndroidManifest),
-     * on > 23, however, it have to start a activity asking the user if he agrees.
-     * </p>
-     * <p>
-     * This method just return if the app has permission to draw over other apps,
-     * and if it doesn't, it will try to get the permission.
-     * </p>
-     *
-     * @param context {@link Context}
-     * @return {@link Settings#canDrawOverlays(Context)}
-     **/
+     * Check overlay access. Before Android 11 the system can open the app-specific page
+     * directly. On newer devices, explain which app to select from the system list.
+     * @param context the screen requesting popup playback
+     * @return whether the app can already display a popup
+     */
     public static boolean checkSystemAlertWindowPermission(final Context context) {
-        if (!Settings.canDrawOverlays(context)) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                final Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + context.getPackageName()));
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                try {
-                    context.startActivity(i);
-                } catch (final ActivityNotFoundException ignored) {
-                }
-                return false;
-            // from Android R the ACTION_MANAGE_OVERLAY_PERMISSION will only point to the menu,
-            // so let’s add a dialog that points the user to the right setting.
-            } else {
-                final String appName = context.getApplicationInfo()
-                        .loadLabel(context.getPackageManager()).toString();
-                final String title = context.getString(R.string.permission_display_over_apps);
-                final String permissionName =
-                        context.getString(R.string.permission_display_over_apps_permission_name);
-                final String appNameItalic = "<i>" + appName + "</i>";
-                final String permissionNameItalic = "<i>" + permissionName + "</i>";
-                final String message =
-                        context.getString(R.string.permission_display_over_apps_message,
-                                appNameItalic,
-                                permissionNameItalic
-                        );
-                new AlertDialog.Builder(context)
-                        .setTitle(title)
-                        .setMessage(Html.fromHtml(message, Html.FROM_HTML_MODE_COMPACT))
-                        .setPositiveButton("OK", (dialog, which) -> {
-                            // we don’t need the package name here, since it won’t do anything on >R
-                            final Intent intent =
-                                    new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
-                            try {
-                                context.startActivity(intent);
-                            } catch (final ActivityNotFoundException ignored) {
-                            }
-                        })
-                        .setCancelable(true)
-                        .show();
-                return false;
-            }
-
-        } else {
+        if (Settings.canDrawOverlays(context)) {
             return true;
         }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            final Intent settings = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + context.getPackageName()));
+            settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                context.startActivity(settings);
+            } catch (final ActivityNotFoundException ignored) {
+                // Overlay settings are unavailable on some devices.
+            }
+        } else if (context instanceof FragmentActivity host
+                && !host.isFinishing() && !host.isDestroyed()) {
+            final var manager = host.getSupportFragmentManager();
+            if (!manager.isStateSaved() && !isPopupExplanationVisible(host)) {
+                new PopupPermissionDialog().showNow(manager, POPUP_PERMISSION);
+            }
+        }
+        return false;
     }
 
-    /**
-     * Determines whether the popup is enabled, and if it is not, starts the system activity to
-     * request the permission with {@link #checkSystemAlertWindowPermission(Context)} and shows a
-     * toast to the user explaining why the permission is needed.
-     *
-     * @param context the Android context
-     * @return whether the popup is enabled
-     */
+    public static boolean isPopupExplanationVisible(final Context context) {
+        return context instanceof FragmentActivity host
+                && host.getSupportFragmentManager().findFragmentByTag(POPUP_PERMISSION) != null;
+    }
+
     public static boolean isPopupEnabledElseAsk(final Context context) {
-        if (checkSystemAlertWindowPermission(context)) {
-            return true;
-        } else {
+        final boolean allowed = checkSystemAlertWindowPermission(context);
+        if (!allowed && !isPopupExplanationVisible(context)) {
             Toast.makeText(context, R.string.msg_popup_permission, Toast.LENGTH_LONG).show();
-            return false;
+        }
+        return allowed;
+    }
+
+    /** Keep the explanation attached to its screen across rotation. */
+    @RequiresApi(Build.VERSION_CODES.R)
+    public static final class PopupPermissionDialog extends DialogFragment {
+        @NonNull
+        @Override
+        public Dialog onCreateDialog(@Nullable final Bundle state) {
+            final Context context = requireContext();
+            final String appName = context.getApplicationInfo()
+                    .loadLabel(context.getPackageManager()).toString();
+            final String permission =
+                    getString(R.string.permission_display_over_apps_permission_name);
+            final String message = getString(R.string.permission_display_over_apps_message,
+                    "<i>" + Html.escapeHtml(appName) + "</i>",
+                    "<i>" + Html.escapeHtml(permission) + "</i>");
+            return new AlertDialog.Builder(context)
+                    .setTitle(R.string.permission_display_over_apps)
+                    .setMessage(Html.fromHtml(message, Html.FROM_HTML_MODE_COMPACT))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.settings, (dialog, which) -> {
+                        try {
+                            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+                        } catch (final ActivityNotFoundException ignored) {
+                            Toast.makeText(context, R.string.msg_popup_permission,
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    }).create();
         }
     }
 }

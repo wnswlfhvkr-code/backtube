@@ -850,8 +850,6 @@
     <string name="short_million">%sмлн</string>
     <string name="short_billion">%sмлрд</string>
     <string name="trending_gaming">Игровые тренды</string>
-    <string name="migration_info_7_8_title">Удалены объединённые тренды YouTube</string>
-    <string name="migration_info_7_8_message">YouTube прекратил поддержку объединённой страницы трендов 21 июля 2025 года. NewPipe заменил страницу трендов по умолчанию на тренды в прямых трансляциях.\n\nВы также можете выбрать другие страницы трендов в \"Настройки &gt; Контент &gt; Главная страница\".</string>
     <string name="trending_podcasts">Тренды в подкастах</string>
     <string name="trending_movies">Тренды в фильмах и шоу</string>
     <string name="trending_music">Тренды в музыке</string>

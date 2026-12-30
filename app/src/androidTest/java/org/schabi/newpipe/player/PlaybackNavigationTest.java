@@ -21,8 +21,8 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.os.IBinder;
-import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -62,7 +62,6 @@ import org.schabi.newpipe.player.ui.PopupPlayerUi;
 import org.schabi.newpipe.util.InfoCache;
 import org.schabi.newpipe.util.NavigationHelper;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -77,13 +76,12 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /** Real activity/gesture dispatch using generated local audio and cached synthetic metadata. */
 @RunWith(AndroidJUnit4.class)
 @LargeTest
 public class PlaybackNavigationTest {
+    private static final String ORIENTATION_TITLE = "Generated orientation video";
     private final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
     private final CountDownLatch connected = new CountDownLatch(1);
     private final Map<String, Boolean> savedPreferences = new HashMap<>();
@@ -161,7 +159,8 @@ public class PlaybackNavigationTest {
                 && activity.findViewById(R.id.playPauseButton) != null);
         onMain(() -> {
             player.getExoPlayer().seekTo(10000);
-            player.setSleepTimer(60_000);
+            // Exercise an active timer without expiring it during slow orientation changes.
+            player.setSleepTimer(TimeUnit.MINUTES.toMillis(5));
         });
     }
 
@@ -205,6 +204,7 @@ public class PlaybackNavigationTest {
         InfoCache.getInstance().removeInfo(1, "orientation-video", InfoCache.Type.STREAM);
         InfoCache.getInstance().removeInfo(1, "navigation-A", InfoCache.Type.STREAM);
         InfoCache.getInstance().removeInfo(1, "navigation-B", InfoCache.Type.STREAM);
+        SavedPlaybackTestSupport.awaitPlaybackTeardown(context);
     }
 
     @Test
@@ -511,6 +511,103 @@ public class PlaybackNavigationTest {
     }
 
     @Test
+    public void swipeStartingInDetailBodyDoesNotEnterFullscreen() throws Exception {
+        onMain(() -> activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
+        await(() -> refreshActivity(Configuration.ORIENTATION_PORTRAIT));
+        final Rect title = bounds(R.id.detail_video_title_view);
+        assertTrue("detail title is not below the video",
+                title.top > bounds(R.id.playerVideoGestureSurface).top);
+
+        touch(title.centerX(), title.centerY(), title.centerX(), title.centerY() - 140);
+
+        onMain(() -> {
+            assertFalse(player.UIs().get(MainPlayerUi.class).orElseThrow().isFullscreen());
+            assertEquals(Configuration.ORIENTATION_PORTRAIT,
+                    activity.getResources().getConfiguration().orientation);
+            assertEquals("navigation-B", player.getVideoUrl());
+            assertEquals(BottomSheetBehavior.STATE_EXPANDED, sheetState());
+        });
+    }
+
+    @Test
+    public void downwardVideoSurfaceSwipeStillCollapsesTheMiniPlayer() throws Exception {
+        onMain(() -> player.UIs().get(MainPlayerUi.class).orElseThrow().hideControls(0, 0));
+        final Rect video = bounds(R.id.playerVideoGestureSurface);
+        touch(video.centerX(), video.top + 40, video.centerX(), video.bottom - 40);
+
+        await(() -> sheetState() == BottomSheetBehavior.STATE_COLLAPSED);
+        onMain(() -> {
+            assertEquals("navigation-B", player.getVideoUrl());
+            assertTrue(player.isPlaying());
+        });
+    }
+
+    @Test
+    public void portraitVideoSurfaceSwipeOpensLandscapeFullscreenWithoutChangingPlayback()
+            throws Exception {
+        onMain(() -> activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
+        await(() -> refreshActivity(Configuration.ORIENTATION_PORTRAIT));
+        final PlayQueue queue = player.getPlayQueue();
+        final long[] position = new long[1];
+        onMain(() -> {
+            position[0] = player.getExoPlayer().getCurrentPosition();
+            player.UIs().get(MainPlayerUi.class).orElseThrow().hideControls(0, 0);
+        });
+        final Rect video = bounds(R.id.playerVideoGestureSurface);
+        assertTrue("video surface too short for an upward swipe", video.height() > 250);
+
+        touch(video.centerX(), video.bottom - 40, video.centerX(), video.top + 40);
+
+        await(() -> player.UIs().get(MainPlayerUi.class).orElseThrow().isFullscreen());
+        await(() -> refreshActivity(Configuration.ORIENTATION_LANDSCAPE));
+        onMain(() -> {
+            assertEquals(BottomSheetBehavior.STATE_EXPANDED, sheetState());
+            assertSame(queue, player.getPlayQueue());
+            assertEquals("navigation-B", player.getVideoUrl());
+            assertTrue(player.isPlaying());
+            assertTrue(player.getExoPlayer().getCurrentPosition() >= position[0]);
+        });
+    }
+
+    @Test
+    public void fullscreenTwoFingerDownReturnsToPortraitMiniPlayerWithSamePlayback()
+            throws Exception {
+        final MainActivity portraitActivity = activity;
+        onMain(() -> activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE));
+        await(() -> refreshActivity(Configuration.ORIENTATION_LANDSCAPE)
+                && activity != portraitActivity);
+        await(() -> player.getFragmentListener().isPresent()
+                && player.UIs().get(MainPlayerUi.class).isPresent());
+        onMain(() -> {
+            final MainPlayerUi ui = player.UIs().get(MainPlayerUi.class).orElseThrow();
+            if (!ui.isFullscreen()) {
+                ui.toggleFullscreen();
+            }
+            ui.hideControls(0, 0);
+            assertTrue("fullscreen did not open before the gesture", ui.isFullscreen());
+        });
+        final PlayQueue queue = player.getPlayQueue();
+        final long[] position = new long[1];
+        onMain(() -> position[0] = player.getExoPlayer().getCurrentPosition());
+        final Rect video = bounds(R.id.playerVideoGestureSurface);
+        assertTrue("video surface too short for a downward swipe", video.height() > 250);
+
+        twoFingerSwipeDown(video);
+
+        await(() -> refreshActivity(Configuration.ORIENTATION_PORTRAIT));
+        await(() -> sheetState() == BottomSheetBehavior.STATE_COLLAPSED);
+        await(() -> player.UIs().get(MainPlayerUi.class)
+                .map(currentUi -> !currentUi.isFullscreen()).orElse(false));
+        onMain(() -> {
+            assertFalse(player.UIs().get(MainPlayerUi.class).orElseThrow().isFullscreen());
+            assertSame(queue, player.getPlayQueue());
+            assertEquals("navigation-B", player.getVideoUrl());
+            assertTrue(player.isPlaying());
+            assertTrue(player.getExoPlayer().getCurrentPosition() >= position[0]);
+        });
+    }
+
+    @Test
     public void miniPlayerDescriptionTracksTheNextPlayPauseAction() throws Exception {
         onMain(() -> activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
         await(() -> refreshActivity(Configuration.ORIENTATION_PORTRAIT));
@@ -656,16 +753,7 @@ public class PlaybackNavigationTest {
     private void assertPopupExpansionOrientation(final int requested, final int configuration,
                                                 final boolean lock,
                                                 final boolean playWhenReady) throws Exception {
-        // Disposable emulator setup only. Restore the exact app-op mode even on assertion failure;
-        // system auto-rotation and the user's orientation preference are never changed.
-        final String operation = "appops set " + context.getPackageName() + " SYSTEM_ALERT_WINDOW ";
-        final String existing = shell("appops get " + context.getPackageName()
-                + " SYSTEM_ALERT_WINDOW");
-        final Matcher mode = Pattern.compile("SYSTEM_ALERT_WINDOW: ([a-z_]+)").matcher(existing);
-        final String originalMode = mode.find() ? mode.group(1) : "default";
-        try {
-            shell(operation + "allow");
-            assertTrue(android.provider.Settings.canDrawOverlays(context));
+        PlaybackTestUi.withPopupPermission(context, player, () -> {
             onMain(() -> activity.setRequestedOrientation(requested));
             await(() -> refreshActivity(configuration));
             if (lock) {
@@ -708,14 +796,7 @@ public class PlaybackNavigationTest {
                     : lock ? "popup-expanded-portrait-locked.png"
                     : configuration == Configuration.ORIENTATION_PORTRAIT
                     ? "popup-expanded-portrait.png" : "popup-expanded-landscape.png");
-        } finally {
-            // A failed expansion may leave an overlay attached. Remove it before revoking access.
-            try {
-                onMain(() -> player.UIs().destroyAll(PopupPlayerUi.class));
-            } finally {
-                shell(operation + originalMode);
-            }
-        }
+        });
     }
 
     private void prepareOrientationVideo() throws Exception {
@@ -734,7 +815,7 @@ public class PlaybackNavigationTest {
         }
         onMain(() -> {
             final StreamInfo info = new StreamInfo(1, "orientation-video", "orientation-video",
-                    StreamType.VIDEO_STREAM, "Generated orientation video", "", 0);
+                    StreamType.VIDEO_STREAM, "orientation-video", ORIENTATION_TITLE, 0);
             info.setDuration(30);
             info.setUploaderName("Local orientation fixture");
             info.setVideoStreams(List.of(new VideoStream.Builder().setId("local-video")
@@ -768,6 +849,14 @@ public class PlaybackNavigationTest {
             final HorizontalScrollView scroll = activity.findViewById(R.id.primaryControlsScroll);
             final View quality = activity.findViewById(R.id.qualityTextView);
             final View listening = activity.findViewById(R.id.listeningMode);
+            assertEquals(ORIENTATION_TITLE, activity.<TextView>findViewById(R.id.titleTextView)
+                    .getText().toString());
+            assertEquals(ORIENTATION_TITLE, activity.<TextView>findViewById(
+                    R.id.detail_video_title_view).getText().toString());
+            assertEquals(View.VISIBLE, activity.findViewById(R.id.share).getVisibility());
+            assertEquals(View.VISIBLE, activity.findViewById(R.id.openInBrowser).getVisibility());
+            assertEquals(View.VISIBLE,
+                    activity.findViewById(R.id.detail_controls_popup).getVisibility());
             assertEquals(View.VISIBLE, quality.getVisibility());
             assertEquals(View.VISIBLE, listening.getVisibility());
             assertTrue("quality/listening order changed",
@@ -800,20 +889,6 @@ public class PlaybackNavigationTest {
             assertTrue(screenshot.compress(Bitmap.CompressFormat.PNG, 100, output));
         } finally {
             screenshot.recycle();
-        }
-    }
-
-    private static String shell(final String command) throws Exception {
-        try (ParcelFileDescriptor descriptor = InstrumentationRegistry.getInstrumentation()
-                .getUiAutomation().executeShellCommand(command);
-             InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(descriptor);
-             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-            final byte[] buffer = new byte[1024];
-            int count;
-            while ((count = input.read(buffer)) != -1) {
-                output.write(buffer, 0, count);
-            }
-            return output.toString(StandardCharsets.UTF_8.name());
         }
     }
 
@@ -858,17 +933,81 @@ public class PlaybackNavigationTest {
             final float fraction = index / 12f;
             final int action = index == 0 ? MotionEvent.ACTION_DOWN
                     : index == 12 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE;
-            final MotionEvent event = MotionEvent.obtain(start, start + index * 25L, action,
-                    fromX + (toX - fromX) * fraction, fromY + (toY - fromY) * fraction, 0);
-            InstrumentationRegistry.getInstrumentation().sendPointerSync(event);
-            event.recycle();
+            sendSinglePointer(start, start + index * 25L, action,
+                    fromX + (toX - fromX) * fraction, fromY + (toY - fromY) * fraction);
             SystemClock.sleep(25);
         }
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
     }
 
+    private static void twoFingerSwipeDown(final Rect video) {
+        final long start = SystemClock.uptimeMillis();
+        final float firstX = video.centerX() - 60f;
+        final float secondX = video.centerX() + 60f;
+        final float startY = video.top + video.height() * 0.2f;
+        final float endY = video.top + video.height() * 0.8f;
+        sendSinglePointer(start, start, MotionEvent.ACTION_DOWN, firstX, startY);
+        sendTwoPointers(start, start + 25, MotionEvent.ACTION_POINTER_DOWN
+                | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT), firstX, secondX,
+                startY, startY);
+        for (int index = 1; index <= 8; index++) {
+            final float y = startY + (endY - startY) * index / 8f;
+            sendTwoPointers(start, start + 25L + index * 25L, MotionEvent.ACTION_MOVE,
+                    firstX, secondX, y, y);
+        }
+        sendTwoPointers(start, start + 250, MotionEvent.ACTION_POINTER_UP
+                | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT), firstX, secondX,
+                endY, endY);
+        sendSinglePointer(start, start + 275, MotionEvent.ACTION_UP, firstX, endY);
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+    }
+
+    private static void sendSinglePointer(final long downTime, final long eventTime,
+                                          final int action, final float x, final float y) {
+        dispatchTouch(MotionEvent.obtain(downTime, eventTime, action, x, y, 0));
+    }
+
+    private static void sendTwoPointers(final long downTime, final long eventTime,
+                                        final int action, final float firstX, final float secondX,
+                                        final float firstY, final float secondY) {
+        final MotionEvent.PointerProperties first = new MotionEvent.PointerProperties();
+        first.id = 0;
+        first.toolType = MotionEvent.TOOL_TYPE_FINGER;
+        final MotionEvent.PointerProperties second = new MotionEvent.PointerProperties();
+        second.id = 1;
+        second.toolType = MotionEvent.TOOL_TYPE_FINGER;
+        final MotionEvent.PointerCoords firstPosition = new MotionEvent.PointerCoords();
+        firstPosition.x = firstX;
+        firstPosition.y = firstY;
+        firstPosition.pressure = 1f;
+        firstPosition.size = 1f;
+        final MotionEvent.PointerCoords secondPosition = new MotionEvent.PointerCoords();
+        secondPosition.x = secondX;
+        secondPosition.y = secondY;
+        secondPosition.pressure = 1f;
+        secondPosition.size = 1f;
+        dispatchTouch(MotionEvent.obtain(downTime, eventTime, action, 2,
+                new MotionEvent.PointerProperties[]{first, second},
+                new MotionEvent.PointerCoords[]{firstPosition, secondPosition},
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0));
+    }
+
+    private static void dispatchTouch(final MotionEvent event) {
+        // The single-pointer and multi-pointer constructors use different defaults. Android 15
+        // cancels an in-progress gesture when the input source changes on POINTER_DOWN.
+        event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        try {
+            InstrumentationRegistry.getInstrumentation().sendPointerSync(event);
+        } finally {
+            event.recycle();
+        }
+    }
+
     private static void await(final BooleanSupplier check) throws Exception {
-        final long deadline = SystemClock.uptimeMillis() + 10000;
+        // Software-emulated devices can take longer to start the first decoder.
+        final long timeout = Long.parseLong(InstrumentationRegistry.getArguments()
+                .getString("navigationTimeoutMs", "10000"));
+        final long deadline = SystemClock.uptimeMillis() + timeout;
         final boolean[] ready = {false};
         do {
             onMain(() -> ready[0] = check.getAsBoolean());

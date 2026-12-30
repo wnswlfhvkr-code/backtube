@@ -57,6 +57,9 @@ public class StateSaverPublicationDeviceTest {
             final SavedState fresh = StateSaver.tryToSave(false, old, newBundle,
                     writer(".new", "NEW"));
             assertNotNull(fresh);
+            // A process updated between save and restore may now use a different cache root.
+            // The original Bundle must still restore the file in the old directory.
+            StateSaver.init(context);
             final AtomicReference<Object> restoredNew = new AtomicReference<>();
             assertNotNull(StateSaver.tryToRestore(newBundle, reader(restoredNew)));
             assertEquals("NEW", restoredNew.get());

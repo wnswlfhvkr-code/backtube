@@ -14,6 +14,7 @@ import org.junit.Test;
 import org.mockito.MockedStatic;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.extractor.stream.StreamType;
+import org.schabi.newpipe.player.playqueue.OfflinePlayQueue;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
 import org.schabi.newpipe.player.playqueue.SinglePlayQueue;
 import org.schabi.newpipe.util.NavigationHelper;
@@ -28,6 +29,19 @@ import java.util.concurrent.atomic.AtomicReference;
 public class OfflineControllerNavigationTest {
     @Test
     public void stayingOnSavedControllerCannotBlockLaterOnlineExpansion() throws Exception {
+        assertExpandsOnceAfterSavedAudio(new SinglePlayQueue(new StreamInfoItem(0,
+                "https://example.invalid/online", "Online track", StreamType.AUDIO_STREAM)));
+    }
+
+    @Test
+    public void repeatedExpansionOfSavedVideoQueueOpensMainOnlyOnce() throws Exception {
+        assertExpandsOnceAfterSavedAudio(new OfflinePlayQueue(List.of(
+                new StreamInfoItem(0, "backtube-offline:intro", "Intro", StreamType.AUDIO_STREAM),
+                new StreamInfoItem(0, "backtube-offline:video", "Video", StreamType.VIDEO_STREAM)
+        ), 0));
+    }
+
+    private void assertExpandsOnceAfterSavedAudio(final PlayQueue next) throws Exception {
         final PlayQueueActivity activity = mock(PlayQueueActivity.class, CALLS_REAL_METHODS);
         final Player player = mock(Player.class);
         final AtomicReference<PlayQueue> selected = new AtomicReference<>(
@@ -49,13 +63,11 @@ public class OfflineControllerNavigationTest {
                     });
             expand.invoke(activity);
             expand.invoke(activity);
-            selected.set(new SinglePlayQueue(List.of(new StreamInfoItem(0,
-                    "https://example.invalid/online", "Online track",
-                    StreamType.AUDIO_STREAM)), 0));
+            selected.set(next);
             expand.invoke(activity);
             expand.invoke(activity);
             assertEquals(List.of("backtube-offline:owned", "backtube-offline:owned",
-                    "https://example.invalid/online"), opened);
+                    next.getItem().getUrl()), opened);
         }
     }
 }

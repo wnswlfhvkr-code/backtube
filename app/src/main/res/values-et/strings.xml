@@ -812,8 +812,6 @@
     <string name="channel_tab_likes">Meeldimisi</string>
     <string name="migration_info_6_7_title">SoundCloudi „Top 50“ leht on eemaldatud</string>
     <string name="migration_info_6_7_message">SoundCloud on lõpetanud oma algse „Top 50“ edetabeli pidamise. Seega on ka vastav vahekaart meie rakenduse põhivaatest eemaldatud.</string>
-    <string name="migration_info_7_8_title">YouTube\'i kombineeritud populaarsust koguvad videovoog on eemaldatud</string>
-    <string name="migration_info_7_8_message">YouTube on alates 21.07.25 lõpetanud ühendatud populaarsust koguvate videote lehe kasutamise. Mistõttu ka NewPipe on asendanud vaikimisi populaarsust koguvate videote lehe sarnase otse-eetri lehega.\n\n„Seadistused -&gt; Sisu -&gt; Avalehe sisu“ alt saad ka muid sarnaseid lehti seadistada.</string>
     <string name="trending_podcasts">Populaarsust koguvad taskuhäälingud</string>
     <string name="trending_movies">Populaarsust koguvad filmid ja telesarjad</string>
     <string name="trending_music">Populaarsust koguv muusika</string>

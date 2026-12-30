@@ -848,8 +848,6 @@
     <string name="share_playlist_as_youtube_temporary_playlist">Compartir como lista de reprodución temporal de YouTube</string>
     <string name="migration_info_6_7_title">Páxina dos 50 mellores de SoundCloud eliminada</string>
     <string name="migration_info_6_7_message">SoundCloud deixou de publicar as listas orixinais dos 50 mellores. Eliminouse a pestana correspondente da túa páxina principal.</string>
-    <string name="migration_info_7_8_title">Tendencias combinadas de YouTube eliminadas</string>
-    <string name="migration_info_7_8_message">YouTube deixou de ofrecer a páxina de tendencias combinadas desde o 21 de xullo de 2025. NewPipe substituíu a páxina de tendencias predeterminada polas transmisións en directo en tendencia.\n\nTamén podes seleccionar diferentes páxinas de tendencias en \"Configuración &gt; Contido &gt; Contido da páxina principal\".</string>
     <string name="trending_gaming">Tendencias de videoxogos</string>
     <string name="trending_podcasts">Podcasts en tendencia</string>
     <string name="trending_movies">Películas e programas en tendencia</string>

@@ -32,14 +32,13 @@ import org.schabi.newpipe.fragments.list.playlist.PlaylistControlViewHolder;
 import org.schabi.newpipe.info_list.dialog.InfoItemDialog;
 import org.schabi.newpipe.info_list.dialog.StreamDialogDefaultEntry;
 import org.schabi.newpipe.local.BaseLocalListFragment;
+import org.schabi.newpipe.offline.OfflineStreamList;
 import org.schabi.newpipe.player.playqueue.PlayQueue;
-import org.schabi.newpipe.player.playqueue.SinglePlayQueue;
 import org.schabi.newpipe.settings.HistorySettingsFragment;
 import org.schabi.newpipe.util.NavigationHelper;
 import org.schabi.newpipe.util.OnClickGesture;
 import org.schabi.newpipe.util.PlayButtonHelper;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
@@ -49,6 +48,7 @@ import java.util.function.Supplier;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.Disposable;
+import io.reactivex.rxjava3.schedulers.Schedulers;
 
 public class StatisticsPlaylistFragment
         extends BaseLocalListFragment<List<StreamStatisticsEntry>, Void>
@@ -103,6 +103,9 @@ public class StatisticsPlaylistFragment
         super.onResume();
         if (activity != null) {
             setTitle(activity.getString(R.string.title_activity_history));
+        }
+        if (itemListAdapter != null) {
+            itemListAdapter.refreshSavedRows();
         }
     }
 
@@ -176,7 +179,10 @@ public class StatisticsPlaylistFragment
     @Override
     public void startLoading(final boolean forceLoad) {
         super.startLoading(forceLoad);
+        final Context context = activity.getApplicationContext();
         recordManager.getStreamStatistics()
+                .observeOn(Schedulers.io())
+                .map(rows -> OfflineStreamList.prepare(context, rows))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(getHistoryObserver());
     }
@@ -313,10 +319,6 @@ public class StatisticsPlaylistFragment
         startLoading(true);
     }
 
-    private PlayQueue getPlayQueueStartingAt(final StreamStatisticsEntry infoItem) {
-        return getPlayQueue(Math.max(itemListAdapter.getItemsList().indexOf(infoItem), 0));
-    }
-
     private void showInfoItemDialog(final StreamStatisticsEntry item) {
         final Context context = getContext();
         final View dialogView = getView();
@@ -380,22 +382,8 @@ public class StatisticsPlaylistFragment
 
     @Override
     public PlayQueue getPlayQueue() {
-        return getPlayQueue(0);
-    }
-
-    private PlayQueue getPlayQueue(final int index) {
-        if (itemListAdapter == null) {
-            return new SinglePlayQueue(Collections.emptyList(), 0);
-        }
-
-        final List<LocalItem> infoItems = itemListAdapter.getItemsList();
-        final List<StreamInfoItem> streamInfoItems = new ArrayList<>(infoItems.size());
-        for (final LocalItem item : infoItems) {
-            if (item instanceof StreamStatisticsEntry) {
-                streamInfoItems.add(((StreamStatisticsEntry) item).toStreamInfoItem());
-            }
-        }
-        return new SinglePlayQueue(streamInfoItems, index);
+        return OfflineStreamList.queue(itemListAdapter == null
+                ? List.of() : itemListAdapter.getItemsList(), null);
     }
 
     private enum StatisticSortMode {

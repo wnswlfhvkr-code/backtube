@@ -5,6 +5,7 @@ import android.content.Context;
 import org.junit.Test;
 import org.junit.Rule;
 import org.junit.rules.TemporaryFolder;
+import org.schabi.newpipe.offline.OfflineTestStorage;
 import org.schabi.newpipe.streams.io.StoredFileHelper;
 import us.shandian.giga.util.Utility;
 import org.mockito.MockedStatic;
@@ -27,6 +28,71 @@ import static org.mockito.Mockito.mockStatic;
 
 public class OfflineQueueTest {
     @Rule public final TemporaryFolder temporary = new TemporaryFolder();
+
+    @Test public void aFinishedOfflineFileCanBeRegisteredWithoutAConnection() throws Exception {
+        final StoredFileHelper storage = mock(StoredFileHelper.class);
+        org.mockito.Mockito.when(storage.getTag()).thenReturn("offline:pending-registration");
+        org.mockito.Mockito.when(storage.existsAsFile()).thenReturn(true);
+        final DownloadMission mission = new DownloadMission(
+                new String[]{"https://example.invalid/generated"}, storage, 'a', null);
+        mission.current = mission.urls.length;
+        mission.errCode = DownloadMission.ERROR_INSUFFICIENT_STORAGE;
+        mission.enqueued = false;
+        final java.io.File metadata = temporary.newFile();
+        mission.metadata = metadata;
+        mission.mHandler = mock(android.os.Handler.class);
+        org.mockito.Mockito.when(mission.mHandler.obtainMessage(
+                DownloadManagerService.MESSAGE_FINISHED, mission))
+                .thenReturn(mock(android.os.Message.class));
+        final DownloadManager manager = manager(mock(Context.class), mission);
+        set(manager, "mLastNetworkStatus", DownloadManager.NetworkState.Unavailable);
+        manager.resumeMission(mission);
+        manager.resumeMission(mission);
+        org.mockito.Mockito.verify(storage).commitOfflineDownload();
+        assertFalse(metadata.exists());
+        assertFalse(mission.mobileDataApproved);
+        assertFalse(mission.running);
+        assertFalse(mission.enqueued);
+        assertEquals(DownloadMission.ERROR_NOTHING, mission.errCode);
+    }
+
+    @Test public void failedOfflineRegistrationKeepsItsSlotAndAllowsTheNextTransfer()
+            throws Exception {
+        final var singleton = org.schabi.newpipe.offline.OfflineLibrary.class
+                .getDeclaredField("instance");
+        singleton.setAccessible(true);
+        final Object previous = singleton.get(null);
+        singleton.set(null, null);
+        final Context context = mock(Context.class);
+        org.mockito.Mockito.when(context.getApplicationContext()).thenReturn(context);
+        final var preferences = OfflineTestStorage.attachTo(context, temporary.newFolder());
+        org.mockito.Mockito.when(preferences.getInt("limit_mb", 0)).thenReturn(1);
+        try {
+            final var store = org.schabi.newpipe.offline.OfflineLibrary.get(context).store();
+            final var entry = store.beginDownload("Generated", "", 0, "audio/wav");
+            try (var file = new java.io.RandomAccessFile(store.file(entry), "rw")) {
+                file.setLength(1_000_001L);
+            }
+            final StoredFileHelper storage = mock(StoredFileHelper.class);
+            org.mockito.Mockito.when(storage.getTag()).thenReturn("offline:" + entry.id);
+            final DownloadMission full = new DownloadMission(
+                    new String[]{"https://example.invalid/generated"}, storage, 'a', null);
+            full.current = full.urls.length;
+            full.enqueued = false;
+            final DownloadMission next = mission();
+            final DownloadManager manager = manager(context, full, next);
+            assertFalse(manager.setFinished(full));
+            assertEquals(DownloadMission.ERROR_INSUFFICIENT_STORAGE, full.errCode);
+            assertEquals(full, manager.getOfflineMission(entry.id));
+            assertEquals(1_000_001L, store.file(entry).length());
+            assertTrue(manager.runMissions());
+            assertTrue(next.running);
+            assertFalse(full.running);
+            assertFalse(full.enqueued);
+        } finally {
+            singleton.set(null, previous);
+        }
+    }
 
     @Test public void mobileQueueStartsOnlyMissionWhoseRequestWasApproved() throws Exception {
         final DownloadMission unapproved = mission();
@@ -127,7 +193,7 @@ public class OfflineQueueTest {
         singleton.set(null, null);
         final Context context = mock(Context.class);
         org.mockito.Mockito.when(context.getApplicationContext()).thenReturn(context);
-        org.mockito.Mockito.when(context.getFilesDir()).thenReturn(temporary.newFolder());
+        OfflineTestStorage.attachTo(context, temporary.newFolder());
         final var store = org.schabi.newpipe.offline.OfflineLibrary.get(context).store();
         final var entry = store.beginDownload("Generated", "https://example.invalid/one", 0,
                 "audio/mp4");
@@ -171,7 +237,7 @@ public class OfflineQueueTest {
         singleton.set(null, null);
         final Context context = mock(Context.class);
         org.mockito.Mockito.when(context.getApplicationContext()).thenReturn(context);
-        org.mockito.Mockito.when(context.getFilesDir()).thenReturn(temporary.newFolder());
+        OfflineTestStorage.attachTo(context, temporary.newFolder());
         final var store = org.schabi.newpipe.offline.OfflineLibrary.get(context).store();
         final var entry = store.beginDownload("Generated", "https://example.invalid/retry", 0,
                 "audio/mp4");
@@ -227,7 +293,7 @@ public class OfflineQueueTest {
         singleton.set(null, null);
         final Context context = mock(Context.class);
         org.mockito.Mockito.when(context.getApplicationContext()).thenReturn(context);
-        org.mockito.Mockito.when(context.getFilesDir()).thenReturn(temporary.newFolder());
+        OfflineTestStorage.attachTo(context, temporary.newFolder());
         final var entry = org.schabi.newpipe.offline.OfflineLibrary.get(context).store()
                 .beginDownload("Generated", "https://example.invalid/pause-restore", 0,
                         "audio/mp4");

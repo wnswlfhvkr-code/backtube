@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="popular_videos">인기영상</string>
+    <string name="popular_region">YouTube · 대한민국</string>
+    <string name="popular_scope">음악·영화·게임 차트 기준 · YouTube 제공 순서</string>
+    <string name="popular_updated">%1$s · %2$s 갱신 (한국 시간)</string>
+    <string name="popular_refresh">인기영상 새로고침</string>
+    <string name="popular_loading">인기영상을 불러오는 중…</string>
+    <string name="popular_empty">현재 차트에 표시할 영상이 없습니다.</string>
+    <string name="popular_unavailable">인기영상을 불러올 수 없습니다. 인터넷 연결을 확인하거나 잠시 후 다시 시도하세요.</string>
+    <string name="popular_retained">새로고침에 실패해 이전 목록을 표시합니다.</string>
+    <string name="popular_partial">일부 영상을 불러오지 못했습니다. 확인된 영상만 표시합니다.</string>
+    <string name="popular_restricted">YouTube 제한 모드에서는 이 차트를 볼 수 없습니다.</string>
+</resources>

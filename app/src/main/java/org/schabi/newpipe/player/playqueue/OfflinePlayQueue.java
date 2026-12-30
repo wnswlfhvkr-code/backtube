@@ -93,8 +93,17 @@ public final class OfflinePlayQueue extends PlayQueue {
     public synchronized int reconcileTransition(final String localUrl, final OfflineStore store,
                                                  final boolean includeCurrent,
                                                  final boolean repeatAll) throws IOException {
+        return reconcileTransition(localUrl, store, includeCurrent, repeatAll, null);
+    }
+
+    public synchronized int reconcileTransition(final String localUrl, final OfflineStore store,
+                                                 final boolean includeCurrent,
+                                                 final boolean repeatAll,
+                                                 @Nullable final PlayQueueItem occurrence)
+            throws IOException {
         final PlayQueueItem target = includeCurrent
-                ? transitionTarget(localUrl, store, repeatAll) : itemWithUrl(localUrl);
+                ? transitionTarget(localUrl, store, repeatAll, occurrence)
+                : itemWithUrl(localUrl, occurrence);
         if (target != null && indexOf(target) != getIndex()) {
             setIndex(indexOf(target));
         }
@@ -103,7 +112,18 @@ public final class OfflinePlayQueue extends PlayQueue {
     }
 
     @Nullable
-    private PlayQueueItem itemWithUrl(final String localUrl) {
+    private PlayQueueItem itemWithUrl(final String localUrl,
+                                      @Nullable final PlayQueueItem occurrence) {
+        // A playlist may contain the same save more than once. Its media source keeps the
+        // exact queue item even if removal of an earlier row changed the timeline indices.
+        if (occurrence != null && occurrence.getUrl().equals(localUrl)
+                && indexOf(occurrence) >= 0) {
+            return occurrence;
+        }
+        final PlayQueueItem current = getItem();
+        if (current != null && current.getUrl().equals(localUrl)) {
+            return current;
+        }
         for (int i = 0; i < size(); i++) {
             if (getItem(i).getUrl().equals(localUrl)) {
                 return getItem(i);
@@ -117,8 +137,18 @@ public final class OfflinePlayQueue extends PlayQueue {
                                                         final OfflineStore store,
                                                         final boolean repeatAll)
             throws IOException {
+        return transitionTarget(localUrl, store, repeatAll, null);
+    }
+
+    @Nullable
+    public synchronized PlayQueueItem transitionTarget(final String localUrl,
+                                                        final OfflineStore store,
+                                                        final boolean repeatAll,
+                                                        @Nullable final PlayQueueItem occurrence)
+            throws IOException {
         // Missing metadata may use the current identity; an unknown tag must never impersonate it.
-        final PlayQueueItem target = localUrl == null ? getItem() : itemWithUrl(localUrl);
+        final PlayQueueItem target = localUrl == null ? getItem()
+                : itemWithUrl(localUrl, occurrence);
         if (target == null) {
             return null;
         }

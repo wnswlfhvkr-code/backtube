@@ -1,6 +1,8 @@
 package org.schabi.newpipe.info_list.dialog;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -28,7 +30,11 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import org.mockito.MockedStatic;
+import org.schabi.newpipe.R;
+import org.schabi.newpipe.offline.OfflineTestStorage;
 import org.schabi.newpipe.download.DownloadDialog;
+import org.schabi.newpipe.error.ErrorInfo;
+import org.schabi.newpipe.error.ErrorUtil;
 import org.schabi.newpipe.extractor.MediaFormat;
 import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
@@ -38,15 +44,20 @@ import org.schabi.newpipe.extractor.stream.VideoStream;
 import org.schabi.newpipe.fragments.detail.VideoDetailFragment;
 import org.schabi.newpipe.offline.OfflineLibrary;
 import org.schabi.newpipe.offline.OfflineStore;
+import org.schabi.newpipe.util.ExtractorHelper;
 import org.schabi.newpipe.util.SparseItemUtil;
 
 import java.io.ByteArrayInputStream;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Consumer;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import io.reactivex.rxjava3.android.plugins.RxAndroidPlugins;
+import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import io.reactivex.rxjava3.schedulers.TestScheduler;
@@ -69,13 +80,13 @@ public class OnlineVideoOfflineSaveActionTest {
         RxAndroidPlugins.setMainThreadSchedulerHandler(scheduler -> Schedulers.trampoline());
         activity = mock(AppCompatActivity.class);
         when(activity.getApplicationContext()).thenReturn(activity);
-        when(activity.getFilesDir()).thenReturn(temporary.getRoot());
+        OfflineTestStorage.attachTo(activity, temporary.getRoot());
         fragment = mock(Fragment.class);
         manager = mock(FragmentManager.class);
         when(fragment.getContext()).thenReturn(activity);
         when(fragment.requireContext()).thenReturn(activity);
         when(fragment.requireActivity()).thenReturn(activity);
-        when(fragment.getView()).thenReturn(mock(View.class));
+        doReturn(taggedView()).when(fragment).getView();
         when(fragment.getChildFragmentManager()).thenReturn(manager);
         when(fragment.isAdded()).thenReturn(true);
         info = new StreamInfo(0, URL, URL, StreamType.VIDEO_STREAM,
@@ -92,6 +103,17 @@ public class OnlineVideoOfflineSaveActionTest {
         resetLibrary();
     }
 
+    private static View taggedView() {
+        final View view = mock(View.class);
+        final AtomicReference<Object> tag = new AtomicReference<>();
+        when(view.getTag(R.id.offline_save_request)).thenAnswer(ignored -> tag.get());
+        doAnswer(call -> {
+            tag.set(call.getArgument(1));
+            return null;
+        }).when(view).setTag(eq(R.id.offline_save_request), any());
+        return view;
+    }
+
     @Test public void selectedVideoOpensOfflineSelectorWithItsMetadata() {
         final DownloadDialog dialog = mock(DownloadDialog.class);
         try (MockedStatic<SparseItemUtil> metadata = metadata();
@@ -101,11 +123,12 @@ public class OnlineVideoOfflineSaveActionTest {
 
             action().onClick(fragment, item());
             metadata.verify(() -> SparseItemUtil.fetchStreamInfoAndSaveToDatabase(
-                    eq(activity), eq(0), eq(URL), any()));
+                    eq(activity), eq(0), eq(URL), any(), any()));
             io.triggerActions();
 
             downloads.verify(() -> DownloadDialog.forOffline(activity, info));
             verify(dialog).showNow(manager, "offline_save");
+            assertNull(fragment.getView().getTag(R.id.offline_save_request));
         }
     }
 
@@ -172,6 +195,103 @@ public class OnlineVideoOfflineSaveActionTest {
         }
     }
 
+    @Test public void laterListSelectionWinsWhenOldMetadataArrivesLast() {
+        changeSelectionOnSameList(true);
+    }
+
+    @Test public void laterListSelectionCancelsAlreadyScheduledFileCheck() {
+        changeSelectionOnSameList(false);
+    }
+
+    @Test public void lookupFailureReleasesTheListenerAndReportsOnlyOnce() {
+        try (MockedStatic<Toast> toasts = mockStatic(Toast.class);
+             MockedStatic<ExtractorHelper> extractor = mockStatic(ExtractorHelper.class);
+             MockedStatic<ErrorUtil> errors = mockStatic(ErrorUtil.class);
+             MockedStatic<DownloadDialog> downloads = mockStatic(DownloadDialog.class)) {
+            toasts.when(() -> Toast.makeText(eq(activity), anyInt(), eq(Toast.LENGTH_SHORT)))
+                    .thenReturn(mock(Toast.class));
+            extractor.when(() -> ExtractorHelper.getStreamInfo(0, URL, false))
+                    .thenReturn(Single.error(new java.io.IOException("offline")));
+            action().onClick(fragment, item());
+            final View view = fragment.getView();
+            final var listener = (View.OnAttachStateChangeListener) view.getTag(
+                    R.id.offline_save_request);
+            verify(view).addOnAttachStateChangeListener(listener);
+            io.triggerActions();
+            errors.verify(() -> ErrorUtil.createNotification(eq(activity), any(ErrorInfo.class)));
+            downloads.verifyNoInteractions();
+            assertNull(view.getTag(R.id.offline_save_request));
+            verify(view).removeOnAttachStateChangeListener(listener);
+        }
+    }
+
+    @Test public void detachingTheListCancelsMetadataAndPreventsAStaleDialog() {
+        final Disposable loading = Disposable.empty();
+        final AtomicReference<Consumer<StreamInfo>> reply = new AtomicReference<>();
+        try (MockedStatic<SparseItemUtil> metadata = mockStatic(SparseItemUtil.class);
+             MockedStatic<DownloadDialog> downloads = mockStatic(DownloadDialog.class,
+                     CALLS_REAL_METHODS)) {
+            metadata.when(() -> SparseItemUtil.fetchStreamInfoAndSaveToDatabase(
+                    eq(activity), eq(0), eq(URL), any(), any())).thenAnswer(call -> {
+                        reply.set(call.getArgument(3));
+                        return loading;
+                    });
+            action().onClick(fragment, item());
+            final View view = fragment.getView();
+            final var listener = (View.OnAttachStateChangeListener) view.getTag(
+                    R.id.offline_save_request);
+            verify(view).addOnAttachStateChangeListener(listener);
+            listener.onViewDetachedFromWindow(view);
+            assertTrue(loading.isDisposed());
+            assertNull(view.getTag(R.id.offline_save_request));
+            verify(view).removeOnAttachStateChangeListener(listener);
+            reply.get().accept(info);
+            io.triggerActions();
+            downloads.verify(() -> DownloadDialog.forOffline(any(), any()), never());
+        }
+    }
+
+    private void changeSelectionOnSameList(final boolean delayed) {
+        final String nextUrl = "https://example.invalid/watch?v=next-video";
+        final StreamInfo next = new StreamInfo(0, nextUrl, nextUrl, StreamType.VIDEO_STREAM,
+                nextUrl, "Next video", 0);
+        next.setVideoStreams(info.getVideoStreams());
+        final DownloadDialog dialog = mock(DownloadDialog.class);
+        final List<Consumer<StreamInfo>> replies = new ArrayList<>();
+        final List<Disposable> handles = new ArrayList<>();
+        try (MockedStatic<SparseItemUtil> metadata = mockStatic(SparseItemUtil.class);
+             MockedStatic<DownloadDialog> downloads = mockStatic(DownloadDialog.class,
+                     CALLS_REAL_METHODS)) {
+            metadata.when(() -> SparseItemUtil.fetchStreamInfoAndSaveToDatabase(
+                    eq(activity), eq(0), any(), any(), any())).thenAnswer(call -> {
+                        replies.add(call.getArgument(3));
+                        final Disposable handle = Disposable.empty();
+                        handles.add(handle);
+                        return handle;
+                    });
+            downloads.when(() -> DownloadDialog.forOffline(eq(activity), any())).thenReturn(dialog);
+            action().onClick(fragment, item());
+            if (!delayed) {
+                replies.get(0).accept(info);
+            }
+            action().onClick(fragment, new StreamInfoItem(0, nextUrl, "Next video",
+                    StreamType.VIDEO_STREAM));
+            assertTrue(handles.get(0).isDisposed());
+            replies.get(1).accept(next);
+            io.triggerActions();
+            // The new selector has been dismissed. A late result must not reopen the old one.
+            if (delayed) {
+                replies.get(0).accept(info);
+                io.triggerActions();
+            }
+            downloads.verify(() -> DownloadDialog.forOffline(activity, info), never());
+            downloads.verify(() -> DownloadDialog.forOffline(activity, next));
+            verify(dialog, times(1)).showNow(manager, "offline_save");
+            assertTrue(handles.get(1).isDisposed());
+            assertNull(fragment.getView().getTag(R.id.offline_save_request));
+        }
+    }
+
     @Test public void detachedFragmentDoesNotOpenOfflineSelectorAfterMetadataLoad() {
         try (MockedStatic<SparseItemUtil> metadata = metadata();
              MockedStatic<DownloadDialog> downloads = mockStatic(DownloadDialog.class,
@@ -220,7 +340,7 @@ public class OnlineVideoOfflineSaveActionTest {
         final VideoDetailFragment detail = mock(VideoDetailFragment.class, CALLS_REAL_METHODS);
         doReturn(activity).when(detail).getContext();
         doReturn(activity).when(detail).requireContext();
-        doReturn(mock(View.class)).when(detail).getView();
+        doReturn(taggedView()).when(detail).getView();
         doReturn(manager).when(detail).getChildFragmentManager();
         doReturn(true).when(detail).isAdded();
         return detail;
@@ -229,10 +349,10 @@ public class OnlineVideoOfflineSaveActionTest {
     private MockedStatic<SparseItemUtil> metadata() {
         final MockedStatic<SparseItemUtil> metadata = mockStatic(SparseItemUtil.class);
         metadata.when(() -> SparseItemUtil.fetchStreamInfoAndSaveToDatabase(
-                eq(activity), eq(0), eq(URL), any())).thenAnswer(call -> {
+                eq(activity), eq(0), eq(URL), any(), any())).thenAnswer(call -> {
                     final Consumer<StreamInfo> callback = call.getArgument(3);
                     callback.accept(info);
-                    return null;
+                    return Disposable.empty();
                 });
         return metadata;
     }

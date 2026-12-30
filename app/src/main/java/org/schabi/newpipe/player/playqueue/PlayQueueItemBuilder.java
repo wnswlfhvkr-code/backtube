@@ -4,6 +4,7 @@ import android.content.Context;
 import android.view.MotionEvent;
 import android.view.View;
 
+import org.schabi.newpipe.offline.OfflineStore;
 import org.schabi.newpipe.util.Localization;
 import org.schabi.newpipe.util.ServiceHelper;
 import org.schabi.newpipe.util.image.CoilHelper;
@@ -21,8 +22,10 @@ public class PlayQueueItemBuilder {
 
     public void buildStreamInfoItem(final PlayQueueItemHolder holder, final PlayQueueItem item) {
         holder.itemVideoTitleView.setText(item.getTitle());
-        holder.itemAdditionalDetailsView.setText(Localization.concatenateStrings(item.getUploader(),
-                ServiceHelper.getNameOfServiceById(item.getServiceId())));
+        holder.itemAdditionalDetailsView.setText(OfflineStore.isLocalUrl(item.getUrl())
+                ? item.getUploader()
+                : Localization.concatenateStrings(item.getUploader(),
+                        ServiceHelper.getNameOfServiceById(item.getServiceId())));
 
         if (item.getDuration() > 0) {
             holder.itemDurationView.setVisibility(View.VISIBLE);

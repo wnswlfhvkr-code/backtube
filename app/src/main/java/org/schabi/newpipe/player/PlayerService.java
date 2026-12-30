@@ -21,6 +21,7 @@ package org.schabi.newpipe.player;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
@@ -43,6 +44,7 @@ import org.schabi.newpipe.player.mediabrowser.MediaBrowserPlaybackPreparer;
 import org.schabi.newpipe.player.mediasession.MediaSessionPlayerUi;
 import org.schabi.newpipe.player.notification.NotificationPlayerUi;
 import org.schabi.newpipe.player.notification.NotificationUtil;
+import org.schabi.newpipe.player.widget.WidgetPlayerUi;
 import org.schabi.newpipe.util.ThemeHelper;
 import org.schabi.newpipe.util.NavigationHelper;
 
@@ -171,17 +173,13 @@ public final class PlayerService extends MediaBrowserServiceCompat {
     private void startForegroundPlayer() {
         final boolean playerWasNull = (player == null);
         if (playerWasNull) {
-            // make sure the player exists, in case the service was resumed
-            player = new Player(this, mediaSession, sessionConnector);
+            // A cold player can take longer to initialize than the foreground service deadline.
+            // Do this only for playback, never for a media browser binding in onCreate().
+            final int notificationId = NotificationUtil.startForegroundForPlayback(this);
+            player = new Player(this, mediaSession, sessionConnector, notificationId);
         }
 
-        // Be sure that the player notification is set and the service is started in foreground,
-        // otherwise, the app may crash on Android 8+ as the service would never be put in the
-        // foreground while we said to the system we would do so. The service is always
-        // requested to be started in foreground, so always creating a notification if there is
-        // no one already and starting the service in foreground should not create any issues.
-        // If the service is already started in foreground, requesting it to be started
-        // shouldn't do anything.
+        // Replace the loading notification in place or resume an existing player's notification.
         player.UIs().get(NotificationPlayerUi.class)
                 .ifPresent(NotificationPlayerUi::createNotificationAndStartForeground);
 
@@ -226,6 +224,14 @@ public final class PlayerService extends MediaBrowserServiceCompat {
             // We can't just pause the player here because it will make transition
             // from one stream to a new stream not smooth
             player.smoothStopForImmediateReusing();
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull final Configuration config) {
+        super.onConfigurationChanged(config);
+        if (player != null) {
+            player.UIs().get(WidgetPlayerUi.class).ifPresent(WidgetPlayerUi::refreshResources);
         }
     }
 

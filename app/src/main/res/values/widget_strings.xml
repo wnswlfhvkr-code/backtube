@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">Playback controls</string>
+    <string name="widget_description">Control playback from your Home screen. Expand for queue position and Stop.</string>
+    <string name="widget_open">Open backtube</string>
+    <string name="widget_idle">Tap to open the app</string>
+    <string name="widget_position">%1$d / %2$d</string>
+    <string name="widget_position_description">Track %1$d of %2$d</string>
+    <string name="widget_open_track">Open backtube, %1$s, %2$s</string>
+</resources>

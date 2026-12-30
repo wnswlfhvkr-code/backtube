@@ -26,13 +26,12 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_below="@id/playlist_title_view"
-        android:layout_alignParentLeft="true"
+        android:layout_alignParentStart="true"
         android:ellipsize="end"
-        android:gravity="right|center_vertical"
-        android:maxLines="1"
+        android:gravity="start|center_vertical"
+        android:maxLines="2"
         android:paddingHorizontal="@dimen/video_item_search_padding"
         android:textSize="@dimen/playlist_detail_subtext_size"
-        tools:ignore="RtlHardcoded"
         tools:text="234 videos" />
 
     <include

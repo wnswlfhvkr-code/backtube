@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_panel"
+    android:orientation="vertical"
+    android:paddingStart="16dp"
+    android:paddingTop="6dp"
+    android:paddingEnd="12dp"
+    android:paddingBottom="6dp">
+
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="68dp"
+        android:layout_weight="2">
+
+        <TextView
+            android:id="@+id/widget_position"
+            style="@style/PlaybackWidgetText"
+            android:layout_width="wrap_content"
+            android:layout_alignParentEnd="true"
+            android:layout_centerVertical="true"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="6dp"
+            android:textColor="@color/widget_accent"
+            android:textSize="13sp" />
+
+        <include
+            layout="@layout/widget_track"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_toStartOf="@id/widget_position" />
+    </RelativeLayout>
+
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_weight="1">
+
+        <ImageButton
+            android:id="@+id/widget_stop"
+            style="@style/PlaybackWidgetButton.Stop"
+            android:layout_alignParentEnd="true"
+            android:layout_centerVertical="true"
+            android:contentDescription="@string/stop"
+            android:src="@drawable/widget_stop" />
+
+        <include
+            android:id="@+id/widget_transport"
+            layout="@layout/widget_transport"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_toStartOf="@id/widget_stop" />
+
+        <TextView
+            android:id="@+id/widget_mode"
+            style="@style/PlaybackWidgetText"
+            android:layout_centerVertical="true"
+            android:layout_toStartOf="@id/widget_transport"
+            android:textColor="@color/widget_subtext"
+            android:textSize="12sp" />
+    </RelativeLayout>
+</LinearLayout>

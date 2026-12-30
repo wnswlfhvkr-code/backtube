@@ -30,6 +30,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
+import org.schabi.newpipe.offline.OfflineTestStorage;
 import org.schabi.newpipe.R;
 import org.schabi.newpipe.databinding.DownloadDialogBinding;
 import org.schabi.newpipe.extractor.MediaFormat;
@@ -78,7 +79,7 @@ public class OfflineDuplicateFeedbackTest {
         reset();
         context = mock(AppCompatActivity.class);
         when(context.getApplicationContext()).thenReturn(context);
-        when(context.getFilesDir()).thenReturn(temporary.getRoot());
+        OfflineTestStorage.attachTo(context, temporary.getRoot());
         when(context.getString(anyInt())).thenReturn("Generated");
         library = OfflineLibrary.get(context);
         RxJavaPlugins.setIoSchedulerHandler(scheduler -> io);

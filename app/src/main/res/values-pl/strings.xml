@@ -850,8 +850,6 @@
     <string name="channel_tab_likes">Polubienia</string>
     <string name="migration_info_6_7_title">Usunięto stronę SoundCloud 50 najlepszych</string>
     <string name="migration_info_6_7_message">SoundCloud wycofał oryginalną listę 50 najlepszych. Odpowiadająca karta została usunięta ze strony głównej.</string>
-    <string name="migration_info_7_8_title">Usunięto połączone Na czasie YouTube</string>
-    <string name="migration_info_7_8_message">Od 21 lipca 2025 r. YouTube zaprzestał korzystania z połączonego Na czasie. NewPipe zastąpił domyślną stronę Na czasie popularnymi transmisjami na żywo.\n\nMożesz także wybrać różne strony Na czasie w „Ustawienia &gt; Zawartość &gt; Zawartość strony głównej”.</string>
     <string name="trending_gaming">Gry na czasie</string>
     <string name="trending_podcasts">Podcasty na czasie</string>
     <string name="trending_movies">Filmy i programy na czasie</string>

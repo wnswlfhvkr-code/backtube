@@ -254,7 +254,7 @@ open class App :
                     getString(R.string.app_update_notification_channel_id),
                     NotificationManagerCompat.IMPORTANCE_LOW
                 ).setName(getString(R.string.app_update_notification_channel_name))
-                .setDescription(getString(R.string.app_update_notification_channel_description))
+                .setDescription(getString(R.string.updates_setting_description))
                 .build()
         val hashChannel =
             NotificationChannelCompat

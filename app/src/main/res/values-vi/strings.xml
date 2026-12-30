@@ -810,8 +810,6 @@
     <string name="share_playlist_as_youtube_temporary_playlist">Chia sẻ dưới dạng danh sách phát tạm thời của YouTube</string>
     <string name="migration_info_6_7_title">SoundCloud 50 trang hàng đầu đã xóa</string>
     <string name="migration_info_6_7_message">SoundCloud đã ngừng hiển thị bảng xếp hạng Top 50 ban đầu. Tab tương ứng đã bị xóa khỏi trang chính của bạn.</string>
-    <string name="migration_info_7_8_title">Đã xóa kết hợp đang thịnh hành của YouTube</string>
-    <string name="migration_info_7_8_message">YouTube đã ngừng cung cấp trang thịnh hành kết hợp kể từ ngày 21 tháng 7 năm 2025. NewPipe đã thay thế trang xu hướng mặc định bằng các buổi phát trực tiếp theo thịnh hành.\n\nBạn cũng có thể chọn các trang thịnh hành khác nhau trong \"Cài đặt &gt; Nội dung &gt; Nội dung của trang chính\".</string>
     <string name="trending_gaming">Trò chơi thịnh hành</string>
     <string name="trending_podcasts">Podcasts đang thịnh hành</string>
     <string name="trending_movies">Phim và chương trình đang thịnh hành</string>

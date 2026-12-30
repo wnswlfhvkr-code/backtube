@@ -840,8 +840,6 @@
     <string name="trending_movies">Filme și seriale în tendințe</string>
     <string name="trending_podcasts">Podcast-uri în tendințe</string>
     <string name="trending_gaming">Jocuri în tendințe</string>
-    <string name="migration_info_7_8_message">YouTube a desființat pagina combinată de tendințe începând cu 21 iulie 2025. NewPipe a înlocuit pagina implicită de tendințe cu secțiunea de transmisiuni live în tendințe.\n\nDe asemenea, puteți selecta diferite pagini de tendințe din „Setări &gt; Conținut &gt; Conținutul paginii principale”.</string>
-    <string name="migration_info_7_8_title">Youtube a desființat pagina combinată de tendințe</string>
     <string name="permission_display_over_apps_message">Pentru a utiliza playerul pop-up, vă rugăm să selectați %1$s la următorul meniu de setări Android și să activați %2$s.</string>
     <string name="delete_file">Ștergeți fișierul</string>
     <string name="delete_entry">Ștergeți intrarea</string>

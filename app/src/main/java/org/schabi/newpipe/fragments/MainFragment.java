@@ -217,6 +217,15 @@ public class MainFragment extends BaseFragment implements TabLayout.OnTabSelecte
         }
     }
 
+    public boolean selectPopularVideos() {
+        final int index = tabsList.indexOf(Tab.Type.POPULAR_VIDEOS.getTab());
+        if (index < 0 || binding == null) {
+            return false;
+        }
+        binding.pager.setCurrentItem(index, false);
+        return true;
+    }
+
     private void updateTitleForTab(final int tabPosition) {
         setTitle(tabsList.get(tabPosition).getTabName(requireContext()));
     }

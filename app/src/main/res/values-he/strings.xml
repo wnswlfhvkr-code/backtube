@@ -858,7 +858,6 @@
     <string name="short_thousand">%s אלף</string>
     <string name="short_million">%s מיליון</string>
     <string name="short_billion">%s מיליארד</string>
-    <string name="migration_info_7_8_title">המובילים המשולבים של YouTube הוסרו</string>
     <string name="delete_file">מחיקת קובץ</string>
     <string name="delete_entry">מחיקת רשומה</string>
     <string name="migration_info_6_7_title">עמוד 50 המובילים ב־SoundCloud הוסר</string>
@@ -868,7 +867,6 @@
     <string name="trending_music">מוזיקה מובילה</string>
     <string name="entry_deleted">הרשומה נמחקה</string>
     <string name="migration_info_6_7_message">SoundCloud הפסיקו את מצעדי 50 הלהיטים המקוריים. הלשונית התואמת הוסרה מהעמוד הראשי שלך.</string>
-    <string name="migration_info_7_8_message">ב־YouTube הושבת עמוד המובילים המשולב החל מ־21 ביולי 2025. NewPipe החליפה את עמוד המובילים המוגדר כברירת מחדל בשידורים חיים מובילים.\n\nניתן גם לבחור עמודי מובילים שונים תחת „הגדרות &gt; תוכן &gt; תוכן הדף הראשי”.</string>
     <string name="player_http_403">שגיאת HTTP 403 שהתקבלה מהשרת בזמן השמעה, ככל הנראה נגרמת עקב פקיעת כתובת URL של סטרימינג או חסימת IP</string>
     <string name="player_http_invalid_status">שגיאת HTTP %1$s התקבלה מהשרת בזמן הניגון</string>
     <string name="youtube_player_http_403">שגיאת HTTP‏ 403 שהתקבלה מהשרת בזמן הניגון, ככל הנראה נגרמה עקב חסימת IP או בעיות בהסרת ערפול כתובת תזרים</string>

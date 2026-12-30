@@ -3,9 +3,14 @@
     <string name="offline_library">Offline saves</string>
     <string name="offline_play_all">Play all</string>
     <string name="offline_play_all_count">Play all (%1$d)</string>
-    <string name="offline_playable_count">%1$d playable saves</string>
+    <string name="offline_playable_count">Ready to play (%1$d)</string>
+    <string name="offline_playlist_count">Ready to play (%1$d/%2$d)</string>
     <string name="offline_no_playable">No playable saved files</string>
+    <string name="offline_no_share_links">No links to share in this format</string>
     <string name="offline_manage">Manage saves and settings</string>
+    <string name="offline_manage_short">Manage</string>
+    <string name="offline_select_short">Select</string>
+    <string name="offline_clear_selection_short">Clear</string>
     <string name="offline_order_hint">Drag the handle or use Up and Down in the track menu to reorder. Changes and new saves apply the next time you play all.</string>
     <string name="offline_move_up">Up</string>
     <string name="offline_move_down">Down</string>
@@ -16,10 +21,12 @@
     <string name="personal_playlist_hint">Create your own playlist from a track or the play queue: choose Add to playlist, then New playlist. Your playlists and bookmarked playlists appear here.</string>
     <string name="playlist_add_or_create">Add to playlist / Create new</string>
     <string name="offline_saved_copy">Saved copy</string>
+    <string name="offline_saved_file">Saved offline</string>
+    <string name="offline_unavailable">Saved file unavailable</string>
     <string name="offline_save">Save offline</string>
     <string name="offline_import">Import media file</string>
     <string name="offline_delete_all">Delete all</string>
-    <string name="offline_summary">%1$.1f / 500 MB · Kept until you delete them</string>
+    <string name="offline_summary">%1$.1f / %2$d MB · Kept until you delete them</string>
     <string name="offline_empty">Use Save offline on a track, add a completed download, or import a media file.</string>
     <string name="offline_ready">Available offline</string>
     <string name="offline_copying">Saving local copy…</string>
@@ -32,7 +39,20 @@
     <string name="offline_video_copy">Saved video</string>
     <string name="offline_audio_copy">Saved audio</string>
     <string name="offline_size">%1$.1f MB</string>
+    <string name="offline_size_bytes">%1$d B</string>
+    <string name="offline_size_kb">%1$d KB</string>
+    <string name="offline_small_summary">%1$s / %2$d MB · Kept until you delete them</string>
+    <plurals name="offline_delete_all_title">
+        <item quantity="one">Delete this offline save?</item>
+        <item quantity="other">Delete all %1$d offline saves?</item>
+    </plurals>
+    <string name="offline_failed_short">Save failed</string>
+    <string name="offline_interrupted_short">Save paused</string>
+    <string name="offline_recovery_short">Waiting for recovery</string>
+    <string name="offline_mobile_short">Confirm mobile data</string>
     <string name="offline_storage_error">Could not save or read this file. Check free space and access to the source media.</string>
+    <string name="offline_unreadable_saves">Some saves could not be listed. Their files were left untouched.</string>
+    <string name="offline_unreadable_shelf">Could not read the saved list. Your files were left untouched.</string>
     <string name="offline_delete_title">Delete saved copy?</string>
     <string name="offline_delete_message">Only offline copies are removed. An already open copy is removed when playback releases it.</string>
     <string name="offline_media_only">Choose audio or video for offline playback.</string>
@@ -44,8 +64,9 @@
     <string name="offline_downloading">Downloading / processing…</string>
     <string name="offline_network_wait">Waiting in download queue</string>
     <string name="offline_recovery_wait">Reconnecting download · Reopen the content if recovery is unavailable</string>
-    <string name="offline_storage_full">Offline storage is full (500 MB limit), or the device has no free space. Delete unwanted saved items, then retry. Existing saves are kept.</string>
+    <string name="offline_storage_full">The temporary saves limit or device storage is full. Change the limit in Manage saves and settings, delete unwanted items, or free up device space. Existing saves are kept.</string>
     <string name="offline_saved_complete">Saved offline</string>
+    <string name="offline_storage_full_title">Storage full</string>
     <string name="offline_open_list">Open saved list</string>
     <string name="offline_current_item">Current track</string>
     <string name="offline_reorder_description">Reorder %1$s. Drag or activate for Up and Down.</string>
@@ -57,4 +78,9 @@
     <string name="offline_clear_selection">Clear selection</string>
     <string name="offline_select_item">Select saved copy</string>
     <string name="offline_deselect_item">Deselect saved copy</string>
+    <string name="offline_storage_limit">Temporary saves limit</string>
+    <string name="offline_storage_limit_unit">Limit in MB</string>
+    <string name="offline_storage_limit_explanation">Enter a limit in MB (for example, 2000 for 2 GB). Lowering the limit does not delete existing saves.</string>
+    <string name="offline_storage_limit_save">Save limit</string>
+    <string name="offline_storage_limit_invalid">Enter a positive whole number in MB.</string>
 </resources>

@@ -5,8 +5,9 @@
 
     <item
         android:id="@+id/action_switch_popup"
-        android:orderInCategory="1999"
+        android:icon="@drawable/ic_picture_in_picture"
         android:title="@string/switch_to_popup"
+        app:tooltipText="@string/open_in_popup_mode"
         app:showAsAction="never" />
 
     <item

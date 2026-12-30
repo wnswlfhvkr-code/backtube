@@ -42,6 +42,7 @@ import androidx.fragment.app.FragmentActivity;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.exoplayer2.PlaybackParameters;
 import com.google.android.exoplayer2.ui.SubtitleView;
 import com.google.android.exoplayer2.video.VideoSize;
 
@@ -55,10 +56,12 @@ import org.schabi.newpipe.info_list.StreamSegmentAdapter;
 import org.schabi.newpipe.info_list.StreamSegmentItem;
 import org.schabi.newpipe.ktx.AnimationType;
 import org.schabi.newpipe.local.dialog.PlaylistDialog;
+import org.schabi.newpipe.offline.OfflineLibrary;
 import org.schabi.newpipe.player.Player;
 import org.schabi.newpipe.player.event.PlayerServiceEventListener;
 import org.schabi.newpipe.player.gesture.BasePlayerGestureListener;
 import org.schabi.newpipe.player.gesture.MainPlayerGestureListener;
+import org.schabi.newpipe.player.gesture.TemporaryPlaybackSpeedController;
 import org.schabi.newpipe.player.helper.PlaybackParameterDialog;
 import org.schabi.newpipe.player.helper.PlayerHelper;
 import org.schabi.newpipe.player.mediaitem.MediaItemTag;
@@ -97,6 +100,31 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
     private StreamSegmentAdapter segmentAdapter;
     private boolean isQueueVisible = false;
     private boolean areSegmentsVisible = false;
+    private final TemporaryPlaybackSpeedController temporarySpeed =
+            new TemporaryPlaybackSpeedController(new TemporaryPlaybackSpeedController.Playback() {
+                @Override
+                public Object engine() {
+                    return player.getExoPlayer();
+                }
+
+                @Override
+                public boolean isPlayable() {
+                    return player.videoPlayerSelected() && !player.isListeningMode()
+                            && player.isPlaying();
+                }
+
+                @Override
+                public PlaybackParameters parameters() {
+                    return player.getPlaybackParameters();
+                }
+
+                @Override
+                public void setParameters(final PlaybackParameters value) {
+                    player.getExoPlayer().setPlaybackParameters(value);
+                    binding.playbackSpeed.setText(PlayerHelper.formatSpeed(value.speed));
+                }
+            }, visible -> binding.temporarySpeedIndicator.setVisibility(
+                    visible ? View.VISIBLE : View.GONE));
 
     // fullscreen player
     private ItemTouchHelper itemTouchHelper;
@@ -243,6 +271,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
 
     @Override
     public void destroy() {
+        endTemporarySpeed();
         super.destroy();
 
         // Exit from fullscreen when user closes the player via notification
@@ -255,6 +284,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
 
     @Override
     public void destroyPlayer() {
+        endTemporarySpeed();
         super.destroyPlayer();
 
         if (playQueueAdapter != null) {
@@ -265,6 +295,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
 
     @Override
     public void smoothStopForImmediateReusing() {
+        endTemporarySpeed();
         super.smoothStopForImmediateReusing();
         // Android TV will handle back button in case controls will be visible
         // (one more additional unneeded click while the player is hidden)
@@ -278,29 +309,37 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
         binding.getRoot().setLayoutParams(new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT));
     }
 
+    public boolean startTemporarySpeed() {
+        return temporarySpeed.begin();
+    }
+
+    public void endTemporarySpeed() {
+        temporarySpeed.end();
+    }
+
     @Override
     protected void setupElementsVisibility() {
         super.setupElementsVisibility();
 
         closeItemsList();
-        showHideKodiButton();
+        updateExternalActions();
         binding.fullScreenButton.setVisibility(View.GONE);
         setupScreenRotationButton();
         binding.resizeTextView.setVisibility(View.VISIBLE);
         binding.getRoot().findViewById(R.id.metadataView).setVisibility(View.VISIBLE);
         binding.moreOptionsButton.setVisibility(View.VISIBLE);
         binding.topControls.setOrientation(LinearLayout.VERTICAL);
+        binding.secondaryControls.getLayoutParams().width = MATCH_PARENT;
         binding.primaryControls.getLayoutParams().width = MATCH_PARENT;
         final LinearLayout.LayoutParams scrollParams =
                 (LinearLayout.LayoutParams) binding.primaryControlsScroll.getLayoutParams();
         scrollParams.width = MATCH_PARENT;
         scrollParams.weight = 0;
         binding.primaryControlsScroll.setLayoutParams(scrollParams);
+        binding.primaryControlsScroll.scrollTo(0, 0);
         binding.secondaryControls.setVisibility(View.INVISIBLE);
         binding.moreOptionsButton.setImageDrawable(AppCompatResources.getDrawable(context,
                 R.drawable.ic_expand_more));
-        binding.share.setVisibility(View.VISIBLE);
-        binding.openInBrowser.setVisibility(View.VISIBLE);
         binding.switchMute.setVisibility(View.VISIBLE);
         binding.playerCloseButton.setVisibility(isFullscreen ? View.GONE : View.VISIBLE);
         // Top controls have a large minHeight which is allows to drag the player
@@ -386,6 +425,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
      * next lines of code will enable audio-only playback only if needed
      */
     private void onFragmentStopped() {
+        endTemporarySpeed();
         if (player.isPlaying() || player.isLoading()) {
             switch (getMinimizeOnExitAction(context)) {
                 case MINIMIZE_ON_EXIT_MODE_BACKGROUND:
@@ -433,7 +473,38 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
     }
 
     @Override
+    public void onPrepared() {
+        endTemporarySpeed();
+        super.onPrepared();
+    }
+
+    @Override
+    public void onListeningModeChanged() {
+        endTemporarySpeed();
+        super.onListeningModeChanged();
+    }
+
+    @Override
+    public void onBlocked() {
+        endTemporarySpeed();
+        super.onBlocked();
+    }
+
+    @Override
+    public void onPaused() {
+        endTemporarySpeed();
+        super.onPaused();
+    }
+
+    @Override
+    public void onPausedSeek() {
+        endTemporarySpeed();
+        super.onPausedSeek();
+    }
+
+    @Override
     public void onCompleted() {
+        endTemporarySpeed();
         super.onCompleted();
         if (isFullscreen) {
             toggleFullscreen();
@@ -526,11 +597,15 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
         }
     }
 
-    private void showHideKodiButton() {
-        // show kodi button if it supports the current service and it is enabled in settings
+    private void updateExternalActions() {
         @Nullable final PlayQueue playQueue = player.getPlayQueue();
-        binding.playWithKodi.setVisibility(playQueue != null && playQueue.getItem() != null
-                && KoreUtils.shouldShowPlayWithKodi(context, playQueue.getItem().getServiceId())
+        final PlayQueueItem item = playQueue == null ? null : playQueue.getItem();
+        final boolean canShare = item != null && OfflineLibrary.externalUrl(item.getUrl())
+                .isPresent();
+        binding.share.setVisibility(canShare ? View.VISIBLE : View.GONE);
+        binding.openInBrowser.setVisibility(canShare ? View.VISIBLE : View.GONE);
+        binding.playWithKodi.setVisibility(canShare && !player.isPlayingOffline()
+                && KoreUtils.shouldShowPlayWithKodi(context, item.getServiceId())
                 ? View.VISIBLE : View.GONE);
     }
     //endregion
@@ -599,7 +674,7 @@ public final class MainPlayerUi extends VideoPlayerUi implements View.OnLayoutCh
     @Override
     public void onMetadataChanged(@NonNull final StreamInfo info) {
         super.onMetadataChanged(info);
-        showHideKodiButton();
+        updateExternalActions();
         if (areSegmentsVisible) {
             if (segmentAdapter.setItems(info)) {
                 final int adapterPosition = getNearestStreamSegmentPosition(

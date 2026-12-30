@@ -16,6 +16,9 @@ import androidx.documentfile.provider.DocumentFile;
 import com.nononsenseapps.filepicker.Utils;
 
 import org.schabi.newpipe.MainActivity;
+import org.schabi.newpipe.offline.OfflineFileStream;
+import org.schabi.newpipe.offline.OfflineLibrary;
+import org.schabi.newpipe.offline.OfflineStore;
 import org.schabi.newpipe.settings.NewPipeSettings;
 import org.schabi.newpipe.util.FilePickerActivityHelper;
 
@@ -37,6 +40,7 @@ public class StoredFileHelper implements Serializable {
 
     private static final long serialVersionUID = 0L;
     public static final String DEFAULT_MIME = "application/octet-stream";
+    private static final String OFFLINE_TAG = "offline:";
 
     private transient DocumentFile docFile;
     private transient DocumentFile docTree;
@@ -181,23 +185,36 @@ public class StoredFileHelper implements Serializable {
         return instance;
     }
 
+    private boolean isOfflineDownload() {
+        return tag != null && tag.startsWith(OFFLINE_TAG);
+    }
+
+    private String offlineId() {
+        return tag.substring(OFFLINE_TAG.length());
+    }
+
+    private OfflineStore offlineStore() throws IOException {
+        if (context == null || ioPath == null || docFile != null) {
+            throw new IOException("Invalid offline destination");
+        }
+        return OfflineLibrary.get(context).store();
+    }
+
     // Commit managed completion before Giga discards its resumable mission metadata.
     public void commitOfflineDownload() throws IOException {
-        if (tag != null && tag.startsWith("offline:")) {
-            org.schabi.newpipe.offline.OfflineLibrary.get(context).store()
-                    .finishDownload(tag.substring("offline:".length()));
+        if (isOfflineDownload()) {
+            offlineStore().finishDownload(offlineId(), ioPath.toFile());
         }
     }
 
     public SharpStream getStream() throws IOException {
         assertValid();
 
+        if (isOfflineDownload()) {
+            final OfflineStore store = offlineStore();
+            return OfflineFileStream.open(ioPath.toFile(), store, offlineId());
+        }
         if (docFile == null) {
-            if (tag != null && tag.startsWith("offline:")) {
-                return new org.schabi.newpipe.offline.OfflineFileStream(ioPath.toFile(),
-                        org.schabi.newpipe.offline.OfflineLibrary.get(context).store(),
-                        tag.substring("offline:".length()));
-            }
             return new FileStream(ioPath.toFile());
         } else {
             return new FileStreamSAF(context.getContentResolver(), docFile.getUri());
@@ -252,7 +269,30 @@ public class StoredFileHelper implements Serializable {
         }
     }
 
+    // Post-processing can discard an incomplete output while retaining the retry record.
+    public boolean discardIncompleteFile() {
+        if (!isOfflineDownload()) {
+            return delete();
+        }
+        try {
+            offlineStore().discardIncompleteFile(offlineId(), ioPath.toFile());
+            return true;
+        } catch (final IOException | SecurityException e) {
+            Log.e(TAG, "Cannot discard incomplete offline output", e);
+            return false;
+        }
+    }
+
     public boolean delete() {
+        if (isOfflineDownload()) {
+            try {
+                offlineStore().deleteDownload(offlineId(), ioPath.toFile());
+                return true;
+            } catch (final IOException | SecurityException e) {
+                Log.e(TAG, "Cannot delete offline download", e);
+                return false;
+            }
+        }
         if (source == null) {
             return true;
         }
@@ -345,6 +385,15 @@ public class StoredFileHelper implements Serializable {
         assertValid();
         final boolean result;
 
+        if (isOfflineDownload()) {
+            try {
+                offlineStore().restoreDownloadFile(offlineId(), ioPath.toFile());
+                return true;
+            } catch (final IOException | SecurityException e) {
+                Log.e(TAG, "Cannot restore offline download", e);
+                return false;
+            }
+        }
         if (docFile == null) {
             try {
                 Files.createFile(ioPath);

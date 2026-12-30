@@ -818,8 +818,6 @@
     <string name="delete_file">Hapus berkas</string>
     <string name="delete_entry">Hapus entri</string>
     <string name="account_terminated_service_provides_reason">Akun dihapus\n\n%1$s menyediakan alasan ini: %2$s</string>
-    <string name="migration_info_7_8_title">Tren terpadu YouTube dihilangkan</string>
-    <string name="migration_info_7_8_message">YouTube telah mengakhiri halaman tren terpadu pada 21 Juli 2025. NewPipe mengganti halaman tren bawaan dengan tren siaran langsung.\n\nAnda juga dapat memilih halaman tren berbeda dalam \"Pengaturan &gt; Konten &gt; Konten di halaman utama\".</string>
     <string name="trending_gaming">Tren permainan</string>
     <string name="trending_podcasts">Tren siniar</string>
     <string name="trending_movies">Tren film dan acara</string>

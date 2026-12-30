@@ -9,13 +9,32 @@ import android.content.Context
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.`when`
+import org.schabi.newpipe.R
 import org.schabi.newpipe.database.playlist.PlaylistStreamEntry
 import org.schabi.newpipe.database.stream.model.StreamEntity
 import org.schabi.newpipe.extractor.stream.StreamType
 import org.schabi.newpipe.local.playlist.PlayListShareMode.JUST_URLS
+import org.schabi.newpipe.local.playlist.PlayListShareMode.WITH_TITLES
 import org.schabi.newpipe.local.playlist.PlayListShareMode.YOUTUBE_TEMP_PLAYLIST
 
 class ExportPlaylistTest {
+    @Test
+    fun skipUnshareableFilesWithoutChangingOrderOrLeakingInternalUrls() {
+        val context = mock(Context::class.java)
+        val first = "https://example.invalid/1"
+        val last = "https://example.invalid/2"
+        val local = "backtube-offline:private-id"
+        val playlist = asPlaylist(local, first, local, last, local)
+        `when`(context.getString(R.string.video_details_list_item, "Title", first)).thenReturn("Title $first")
+        `when`(context.getString(R.string.video_details_list_item, "Title", last)).thenReturn("Title $last")
+        assertEquals("$first\n$last", export(JUST_URLS, playlist, context))
+        assertEquals("Title $first\nTitle $last", export(WITH_TITLES, playlist, context))
+        assertEquals("", export(YOUTUBE_TEMP_PLAYLIST, playlist, context))
+        PlayListShareMode.entries.forEach { mode ->
+            assertEquals("", export(mode, asPlaylist(local), context))
+        }
+    }
 
     @Test
     fun exportAsYouTubeTempPlaylist() {

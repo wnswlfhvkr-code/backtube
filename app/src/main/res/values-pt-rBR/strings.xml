@@ -848,8 +848,6 @@
     <string name="short_billion">%sB</string>
     <string name="delete_file">Excluir arquivo</string>
     <string name="delete_entry">Excluir entrada</string>
-    <string name="migration_info_7_8_title">Tendências combinadas do YouTube removidas</string>
-    <string name="migration_info_7_8_message">O YouTube descontinuou a página de tendências combinadas em 21 de julho de 2025. O NewPipe substituiu a página de tendências padrão pelas transmissões ao vivo em alta.\n\nVocê também pode selecionar páginas de tendências diferentes em \"Configurações &gt; Conteúdo &gt; Conteúdo da página principal\".</string>
     <string name="trending_gaming">Jogos em alta</string>
     <string name="trending_podcasts">Podcasts em alta</string>
     <string name="trending_movies">Filmes e programas em alta</string>

@@ -1,13 +1,9 @@
 package org.schabi.newpipe.player.helper;
 
-import static org.schabi.newpipe.MainActivity.DEBUG;
-
 import android.content.Context;
-import android.util.Log;
 
 import androidx.annotation.Nullable;
 
-import com.google.android.exoplayer2.database.StandaloneDatabaseProvider;
 import com.google.android.exoplayer2.source.ProgressiveMediaSource;
 import com.google.android.exoplayer2.source.SingleSampleMediaSource;
 import com.google.android.exoplayer2.source.dash.DashMediaSource;
@@ -20,8 +16,6 @@ import com.google.android.exoplayer2.upstream.DataSource;
 import com.google.android.exoplayer2.upstream.DefaultDataSource;
 import com.google.android.exoplayer2.upstream.DefaultHttpDataSource;
 import com.google.android.exoplayer2.upstream.TransferListener;
-import com.google.android.exoplayer2.upstream.cache.LeastRecentlyUsedCacheEvictor;
-import com.google.android.exoplayer2.upstream.cache.SimpleCache;
 
 import org.schabi.newpipe.DownloaderImpl;
 import org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.YoutubeOtfDashManifestCreator;
@@ -30,11 +24,7 @@ import org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.Youtub
 import org.schabi.newpipe.player.datasource.NonUriHlsDataSourceFactory;
 import org.schabi.newpipe.player.datasource.YoutubeHttpDataSource;
 
-import java.io.File;
-
 public class PlayerDataSource {
-    public static final String TAG = PlayerDataSource.class.getSimpleName();
-
     public static final int LIVE_STREAM_EDGE_GAP_MILLIS = 10000;
 
     /**
@@ -51,19 +41,6 @@ public class PlayerDataSource {
      * {@link YoutubePostLiveStreamDvrDashManifestCreator}.
      */
     private static final int MAX_MANIFEST_CACHE_SIZE = 500;
-
-    /**
-     * The folder name in which the ExoPlayer cache will be written.
-     */
-    private static final String CACHE_FOLDER_NAME = "exoplayer";
-
-    /**
-     * The {@link SimpleCache} instance which will be used to build
-     * {@link com.google.android.exoplayer2.upstream.cache.CacheDataSource}s instances (with
-     * {@link CacheFactory}).
-     */
-    private static SimpleCache cache;
-
 
     private final int progressiveLoadIntervalBytes;
 
@@ -83,22 +60,19 @@ public class PlayerDataSource {
 
         progressiveLoadIntervalBytes = PlayerHelper.getProgressiveLoadIntervalBytes(context);
 
-        // make sure the static cache was created: needed by CacheFactories below
-        instantiateCacheIfNeeded(context);
-
         // generic data source factories use DefaultHttpDataSource.Factory
         cachelessDataSourceFactory = new DefaultDataSource.Factory(context,
                 new DefaultHttpDataSource.Factory().setUserAgent(DownloaderImpl.USER_AGENT))
                 .setTransferListener(transferListener);
-        cacheDataSourceFactory = new CacheFactory(context, transferListener, cache,
+        cacheDataSourceFactory = new CacheFactory(context, transferListener,
                 new DefaultHttpDataSource.Factory().setUserAgent(DownloaderImpl.USER_AGENT));
 
         // YouTube-specific data source factories use getYoutubeHttpDataSourceFactory()
-        ytHlsCacheDataSourceFactory = new CacheFactory(context, transferListener, cache,
+        ytHlsCacheDataSourceFactory = new CacheFactory(context, transferListener,
                 getYoutubeHttpDataSourceFactory(false, false));
-        ytDashCacheDataSourceFactory = new CacheFactory(context, transferListener, cache,
+        ytDashCacheDataSourceFactory = new CacheFactory(context, transferListener,
                 getYoutubeHttpDataSourceFactory(true, true));
-        ytProgressiveDashCacheDataSourceFactory = new CacheFactory(context, transferListener, cache,
+        ytProgressiveDashCacheDataSourceFactory = new CacheFactory(context, transferListener,
                 getYoutubeHttpDataSourceFactory(false, true));
 
         // set the maximum size to manifest creators
@@ -205,20 +179,5 @@ public class PlayerDataSource {
                 .setRnParameterEnabled(rnParameterEnabled);
     }
 
-    private static void instantiateCacheIfNeeded(final Context context) {
-        if (cache == null) {
-            final File cacheDir = new File(context.getExternalCacheDir(), CACHE_FOLDER_NAME);
-            if (DEBUG) {
-                Log.d(TAG, "instantiateCacheIfNeeded: cacheDir = " + cacheDir.getAbsolutePath());
-            }
-            if (!cacheDir.exists() && !cacheDir.mkdir()) {
-                Log.w(TAG, "instantiateCacheIfNeeded: could not create cache dir");
-            }
-
-            final LeastRecentlyUsedCacheEvictor evictor =
-                    new LeastRecentlyUsedCacheEvictor(PlayerHelper.getPreferredCacheSize());
-            cache = new SimpleCache(cacheDir, evictor, new StandaloneDatabaseProvider(context));
-        }
-    }
     //endregion
 }

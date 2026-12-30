@@ -42,6 +42,8 @@ import org.schabi.newpipe.R;
 import org.schabi.newpipe.download.DownloadNetworkPolicy;
 import org.schabi.newpipe.download.DownloadActivity;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
+import org.schabi.newpipe.offline.OfflineDownloads;
+import org.schabi.newpipe.offline.OfflineSaveNotifications;
 import org.schabi.newpipe.player.helper.LockManager;
 import org.schabi.newpipe.streams.io.StoredDirectoryHelper;
 import org.schabi.newpipe.streams.io.StoredFileHelper;
@@ -275,10 +277,9 @@ public class DownloadManagerService extends Service {
 
         switch (msg.what) {
             case MESSAGE_FINISHED:
-                if (org.schabi.newpipe.offline.OfflineDownloads.isManaged(mission)) {
+                if (OfflineDownloads.isManaged(mission)) {
                     if (mManager.setFinished(mission) && mDownloadNotificationEnable) {
-                        org.schabi.newpipe.offline.OfflineSaveNotifications.showSavedEntry(this,
-                                org.schabi.newpipe.offline.OfflineDownloads.id(mission));
+                        OfflineSaveNotifications.showSavedEntry(this, OfflineDownloads.id(mission));
                     }
                     updateForegroundState(mManager.runMissions());
                     break;
@@ -303,6 +304,10 @@ public class DownloadManagerService extends Service {
         }
 
         if (msg.what != MESSAGE_ERROR) {
+            if (OfflineDownloads.isManaged(mission) && (msg.what == MESSAGE_RUNNING
+                    || msg.what == MESSAGE_FINISHED || msg.what == MESSAGE_DELETED)) {
+                OfflineSaveNotifications.clearFailure(this, OfflineDownloads.id(mission));
+            }
             final int failedIndex = mFailedDownloads.indexOfValue(mission);
             if (failedIndex >= 0) {
                 mFailedDownloads.removeAt(failedIndex);
@@ -486,6 +491,11 @@ public class DownloadManagerService extends Service {
 
     public void notifyFailedDownload(DownloadMission mission) {
         if (!mDownloadNotificationEnable || mFailedDownloads.containsValue(mission)) return;
+        if (OfflineDownloads.isManaged(mission)) {
+            OfflineSaveNotifications.showFailure(this, OfflineDownloads.id(mission),
+                    OfflineDownloads.isStorageFull(mission));
+            return;
+        }
 
         int id = downloadFailedNotificationID++;
         mFailedDownloads.put(id, mission);

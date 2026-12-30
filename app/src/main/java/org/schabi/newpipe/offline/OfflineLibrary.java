@@ -1,6 +1,7 @@
 package org.schabi.newpipe.offline;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.net.Uri;
 
 import androidx.annotation.Nullable;
@@ -13,6 +14,7 @@ import com.google.android.exoplayer2.upstream.DataSpec;
 import com.google.android.exoplayer2.upstream.FileDataSource;
 import com.google.android.exoplayer2.upstream.TransferListener;
 
+import org.schabi.newpipe.R;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamType;
@@ -24,27 +26,51 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.Set;
-import java.util.HashSet;
+import java.net.URI;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** Application-owned local copy jobs. Never opens HTTP or invokes a service extractor. */
 public final class OfflineLibrary {
-    private static OfflineLibrary instance;
+    private static final String STORAGE_PREFERENCES = "offline_storage";
+    private static final String STORAGE_LIMIT_MB = "limit_mb";
+    private static volatile OfflineLibrary instance;
     private final OfflineStore store;
+    private final SharedPreferences storagePreferences;
     private final ExecutorService copier = Executors.newSingleThreadExecutor();
     private final Set<String> jobs = ConcurrentHashMap.newKeySet();
-    private final Set<String> capacityFailures = ConcurrentHashMap.newKeySet();
+    // A retry replaces the entry object, even if the new file has the same ID and size.
+    private final Map<OfflineStore.Entry, Long> durations =
+            Collections.synchronizedMap(new WeakHashMap<>());
     private final Context context;
 
     private OfflineLibrary(final Context context) throws IOException {
         this.context = context.getApplicationContext();
-        store = new OfflineStore(new File(context.getFilesDir(), "offline"),
-                OfflineStore.DEFAULT_LIMIT);
+        storagePreferences = this.context.getSharedPreferences(STORAGE_PREFERENCES,
+                Context.MODE_PRIVATE);
+        store = new OfflineStore(new File(this.context.getFilesDir(), "offline"), readLimitBytes());
+    }
+
+    private long readLimitBytes() {
+        try {
+            final int limitMb = storagePreferences.getInt(STORAGE_LIMIT_MB, 0);
+            if (limitMb > 0) {
+                return limitMb * OfflineStore.BYTES_PER_MB;
+            }
+        } catch (final ClassCastException ignored) {
+            // A mistyped restored preference must not prevent access to existing media.
+        }
+        return OfflineStore.DEFAULT_LIMIT;
     }
 
     public static synchronized OfflineLibrary get(final Context context) throws IOException {
@@ -56,6 +82,53 @@ public final class OfflineLibrary {
 
     public OfflineStore store() {
         return store;
+    }
+
+    /**
+     * Check the last loaded shelf without doing disk I/O while binding a row or opening a menu.
+     * @param url playback identity of a history or playlist entry
+     * @return true only for local identities with no ready copy
+     */
+    public static boolean isUnavailable(@Nullable final String url) {
+        final OfflineLibrary library = instance;
+        return OfflineStore.isLocalUrl(url)
+                && (library == null || library.store.savedEntry(url) == null);
+    }
+
+    /**
+     * Resolve a link for a user-initiated share or browser action without loading media.
+     * @param url playback identity, which must stay local for saved items
+     * @return the original web page if known, never a saved file or import URI
+     */
+    public static Optional<String> externalUrl(@Nullable final String url) {
+        if (!OfflineStore.isLocalUrl(url)) {
+            return Optional.ofNullable(url).filter(value -> !value.isEmpty());
+        }
+        final OfflineLibrary library = instance;
+        final OfflineStore.Entry entry = library == null ? null : library.store.savedEntry(url);
+        if (entry == null || entry.origin.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            final URI page = URI.create(entry.origin);
+            if (page.getHost() != null && page.getRawUserInfo() == null
+                    && ("https".equalsIgnoreCase(page.getScheme())
+                    || "http".equalsIgnoreCase(page.getScheme()))) {
+                return Optional.of(entry.origin);
+            }
+        } catch (final IllegalArgumentException ignored) {
+            // Some older imports have no valid web origin.
+        }
+        return Optional.empty();
+    }
+
+    int storageLimitMb() {
+        return (int) (store.limitBytes() / OfflineStore.BYTES_PER_MB);
+    }
+
+    synchronized void setStorageLimitMb(final int megabytes) {
+        store.setLimitBytes(megabytes * OfflineStore.BYTES_PER_MB);
+        storagePreferences.edit().putInt(STORAGE_LIMIT_MB, megabytes).apply();
     }
 
     /** A saved queue needs a surface even when an audio item comes before its video.
@@ -75,7 +148,7 @@ public final class OfflineLibrary {
     }
 
     public boolean isCapacityFailure(final String id) {
-        return capacityFailures.contains(id);
+        return store.isCapacityFailure(id);
     }
 
     public synchronized OfflineStore.Entry beginDownload(final String title, final String origin,
@@ -109,7 +182,6 @@ public final class OfflineLibrary {
         if (entry == null || entry.state == OfflineStore.State.READY || !jobs.add(id)) {
             return;
         }
-        capacityFailures.remove(id);
         final Uri uri = Uri.parse(entry.source);
         try {
             requireLocal(uri);
@@ -127,16 +199,16 @@ public final class OfflineLibrary {
                 if (current == null || current.state == OfflineStore.State.INTERRUPTED) {
                     return;
                 }
-                try (InputStream input = context.getContentResolver().openInputStream(uri)) {
-                    if (input == null) {
-                        throw new IOException("Local file unavailable");
-                    }
-                    store.copy(id, input);
+                final InputStream input = context.getContentResolver().openInputStream(uri);
+                if (input == null) {
+                    throw new IOException("Local file unavailable");
                 }
+                store.copy(id, input);
+                OfflineSaveNotifications.clearFailure(context, id);
                 OfflineSaveNotifications.showSaved(context, current.title);
             } catch (final IOException | SecurityException error) {
-                if (error instanceof OfflineStore.StorageFullException) {
-                    capacityFailures.add(id);
+                if (error instanceof OfflineStore.StorageFullException && isCapacityFailure(id)) {
+                    OfflineSaveNotifications.showFailure(context, id, true);
                 }
                 try {
                     store.fail(id);
@@ -157,16 +229,18 @@ public final class OfflineLibrary {
 
     @WorkerThread
     public OfflinePlayQueue queue(final OfflineStore.Entry entry) {
-        return new OfflinePlayQueue(List.of(savedItem(entry)), 0);
+        final long duration = durationSeconds(entry.serviceId, entry.localUrl());
+        return new OfflinePlayQueue(List.of(savedItem(entry, duration)), 0);
     }
 
-    private StreamInfoItem savedItem(final OfflineStore.Entry entry) {
+    private StreamInfoItem savedItem(final OfflineStore.Entry entry, final long duration) {
+        final boolean video = OfflineThumbnailFiles.isVideo(entry);
         final StreamInfoItem item = new StreamInfoItem(entry.serviceId, entry.localUrl(),
-                entry.title, entry.mime.startsWith("video/")
-                ? StreamType.VIDEO_STREAM : StreamType.AUDIO_STREAM);
-        item.setUploaderName(context.getString(OfflineThumbnailFiles.playLabel(entry)));
+                entry.title, video ? StreamType.VIDEO_STREAM : StreamType.AUDIO_STREAM);
+        item.setUploaderName(context.getString(video
+                ? R.string.offline_video_copy : R.string.offline_audio_copy));
         item.setThumbnails(OfflineThumbnailFiles.images(store, entry));
-        item.setDuration(durationSeconds(entry.serviceId, entry.localUrl()));
+        item.setDuration(duration);
         return item;
     }
 
@@ -182,20 +256,28 @@ public final class OfflineLibrary {
             return -1;
         }
         try {
-            final OfflineStore.Entry entry = requireSavedEntry(serviceId, url);
-            return OfflineMediaDuration.readSeconds(store.file(entry));
+            return readyDurationSeconds(requireSavedEntry(serviceId, url));
         } catch (final IOException ignored) {
             return -1;
         }
     }
 
     @WorkerThread
-    public OfflinePlayQueue queueAll() throws IOException {
-        final List<String> ids = new ArrayList<>();
-        for (final OfflineStore.Entry entry : store.list()) {
-            ids.add(entry.id);
+    long readyDurationSeconds(final OfflineStore.Entry entry) {
+        final Long cached = durations.get(entry);
+        if (cached != null) {
+            return cached;
         }
-        return queueSelected(ids);
+        final long seconds = OfflineMediaDuration.readSeconds(store.file(entry));
+        if (seconds > 0) {
+            durations.put(entry, seconds);
+        }
+        return seconds;
+    }
+
+    @WorkerThread
+    public OfflinePlayQueue queueAll() throws IOException {
+        return savedQueue(null);
     }
 
     /** Build a fresh finite subset in current shelf order; an empty request stays empty.
@@ -205,21 +287,32 @@ public final class OfflineLibrary {
      */
     @WorkerThread
     public OfflinePlayQueue queueSelected(final List<String> selectedIds) throws IOException {
-        final Set<String> requested = new HashSet<>(selectedIds);
-        final List<StreamInfoItem> items = new ArrayList<>();
-        synchronized (store) {
-            for (final OfflineStore.Entry entry : store.list()) {
-                if (!requested.remove(entry.id) || entry.state != OfflineStore.State.READY) {
+        return savedQueue(new HashSet<>(selectedIds));
+    }
+
+    private OfflinePlayQueue savedQueue(@Nullable final Set<String> requested) throws IOException {
+        final Map<OfflineStore.Entry, StreamInfoItem> prepared = new HashMap<>();
+        // File opens, thumbnail reads and codec probes must not block the shelf or active writers.
+        for (final OfflineStore.Entry entry : store.list()) {
+            if (entry.state != OfflineStore.State.READY
+                    || requested != null && !requested.contains(entry.id)) {
+                continue;
+            }
+            try (FileInputStream source = new FileInputStream(store.file(entry))) {
+                if (source.getChannel().size() != entry.bytes) {
                     continue;
                 }
-                // Opening validates access as well as metadata; never substitute another save.
-                try (FileInputStream source = new FileInputStream(store.file(entry))) {
-                    if (source.getChannel().size() == entry.bytes) {
-                        items.add(savedItem(entry));
-                    }
-                } catch (final IOException ignored) {
-                    // A removed or unreadable selection is omitted from this finite request.
-                }
+            } catch (final IOException | SecurityException ignored) {
+                continue;
+            }
+            prepared.put(entry, savedItem(entry, readyDurationSeconds(entry)));
+        }
+        // Keep the latest shelf order and omit any entry replaced or removed during preparation.
+        final List<StreamInfoItem> items = new ArrayList<>(prepared.size());
+        for (final OfflineStore.Entry entry : store.list()) {
+            final StreamInfoItem item = prepared.get(entry);
+            if (item != null) {
+                items.add(item);
             }
         }
         return new OfflinePlayQueue(items, 0);

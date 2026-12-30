@@ -47,7 +47,7 @@ public class OfflineImportOwnershipTest {
         reset();
         final Context context = mock(Context.class);
         when(context.getApplicationContext()).thenReturn(context);
-        when(context.getFilesDir()).thenReturn(temporary.getRoot());
+        OfflineTestStorage.attachTo(context, temporary.getRoot());
         final OfflineLibrary library = OfflineLibrary.get(context);
         final OfflineStore actual = library.store();
         final OfflineStore.Entry entry = actual.create("Generated", "", 0,
@@ -83,14 +83,20 @@ public class OfflineImportOwnershipTest {
         reset();
         final Context context = mock(Context.class);
         when(context.getApplicationContext()).thenReturn(context);
-        when(context.getFilesDir()).thenReturn(temporary.getRoot());
+        OfflineTestStorage.attachTo(context, temporary.getRoot());
         final ContentResolver resolver = mock(ContentResolver.class);
         when(context.getContentResolver()).thenReturn(resolver);
         final Uri uri = mock(Uri.class);
         when(uri.getScheme()).thenReturn("file");
         when(uri.toString()).thenReturn("file:///generated/input.wav");
-        when(resolver.openInputStream(uri)).thenReturn(
-                new ByteArrayInputStream(new byte[]{1, 2, 3}));
+        final var input = new ByteArrayInputStream(new byte[]{1, 2, 3}) {
+            private int closes;
+
+            @Override public void close() {
+                closes++;
+            }
+        };
+        when(resolver.openInputStream(uri)).thenReturn(input);
         final OfflineLibrary library = OfflineLibrary.get(context);
         final Field executorField = OfflineLibrary.class.getDeclaredField("copier");
         executorField.setAccessible(true);
@@ -116,6 +122,7 @@ public class OfflineImportOwnershipTest {
             assertEquals(first.id, library.importUri(uri, "Ready", "", 0, "audio/wav").id);
             assertEquals(1, pending.size());
             org.mockito.Mockito.verify(resolver).openInputStream(uri);
+            assertEquals("the source provider must be closed once", 1, input.closes);
         }
     }
 }

@@ -9,6 +9,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import org.mockito.MockedStatic;
+import org.schabi.newpipe.offline.OfflineTestStorage;
 import org.schabi.newpipe.databinding.DownloadDialogBinding;
 import org.schabi.newpipe.offline.OfflineLibrary;
 import org.schabi.newpipe.offline.OfflineStore;
@@ -41,7 +42,7 @@ public class OfflineDownloadAllocationTest {
         reset();
         final Context context = mock(Context.class);
         when(context.getApplicationContext()).thenReturn(context);
-        when(context.getFilesDir()).thenReturn(temporary.getRoot());
+        OfflineTestStorage.attachTo(context, temporary.getRoot());
         final OfflineStore store = OfflineLibrary.get(context).store();
         final OfflineStore.Entry saved = store.create("Generated", "https://example.invalid/one",
                 0, "file:///generated/input.wav", "audio/wav");

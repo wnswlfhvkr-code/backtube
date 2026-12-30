@@ -808,8 +808,6 @@
     <string name="short_thousand">%sMin</string>
     <string name="short_million">%sMln</string>
     <string name="short_billion">%sMlrd</string>
-    <string name="migration_info_7_8_title">YouTube birləşmiş trend silindi</string>
-    <string name="migration_info_7_8_message">YouTube 21 iyul 2025-ci il tarixindən birləşmiş trend səhifəsini ləğv etdi. NewPipe ilkin trend səhifəsini trend olan canlı yayımlarla əvəz etdi. \n\nHəmçinin \"Tənzimləmələr &gt; Məzmun &gt; Əsas səhifə məzmunu\" bölməsində müxtəlif trendli səhifələri seçə bilərsiniz.</string>
     <string name="trending_gaming">Trenddə olan Oyun</string>
     <string name="trending_podcasts">Trenddə olan podkastlar</string>
     <string name="trending_movies">Trend film və tamaşalar</string>

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.util.Log
 import android.widget.ImageView
 import androidx.annotation.DrawableRes
+import coil3.dispose
 import coil3.executeBlocking
 import coil3.imageLoader
 import coil3.request.Disposable
@@ -152,6 +153,12 @@ object CoilHelper {
         @DrawableRes placeholderResId: Int,
         showPlaceholder: Boolean = true
     ) {
+        if (url.isNullOrEmpty() || !ImageStrategy.shouldLoadImages()) {
+            // A recycled row must not show the previous request after its saved file was deleted.
+            target.dispose()
+            target.setImageResource(placeholderResId)
+            return
+        }
         val request =
             getImageRequest(target.context, url, placeholderResId, showPlaceholder)
                 .target(target)

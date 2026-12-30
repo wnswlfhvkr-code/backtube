@@ -8,6 +8,7 @@ import org.junit.After;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import org.schabi.newpipe.offline.OfflineTestStorage;
 import org.schabi.newpipe.offline.OfflineLibrary;
 import org.schabi.newpipe.streams.io.StoredFileHelper;
 
@@ -60,7 +61,7 @@ public class OfflineCancellationOwnershipTest {
         reset();
         final Context context = mock(Context.class);
         when(context.getApplicationContext()).thenReturn(context);
-        when(context.getFilesDir()).thenReturn(temporary.newFolder());
+        OfflineTestStorage.attachTo(context, temporary.newFolder());
         final var store = OfflineLibrary.get(context).store();
         final var entry = store.beginDownload("Generated", "https://example.invalid/handoff", 0,
                 "audio/mp4");
@@ -250,7 +251,7 @@ public class OfflineCancellationOwnershipTest {
         reset();
         final Context context = mock(Context.class);
         when(context.getApplicationContext()).thenReturn(context);
-        when(context.getFilesDir()).thenReturn(temporary.newFolder());
+        OfflineTestStorage.attachTo(context, temporary.newFolder());
         final var store = OfflineLibrary.get(context).store();
         final var entry = store.beginDownload("Generated", "https://example.invalid/assigned", 0,
                 "audio/mp4");
@@ -314,7 +315,7 @@ public class OfflineCancellationOwnershipTest {
         reset();
         final Context context = mock(Context.class);
         when(context.getApplicationContext()).thenReturn(context);
-        when(context.getFilesDir()).thenReturn(temporary.newFolder());
+        OfflineTestStorage.attachTo(context, temporary.newFolder());
         final var store = OfflineLibrary.get(context).store();
         final var entry = store.beginDownload("Generated", "https://example.invalid/" + role,
                 0, "audio/mp4");

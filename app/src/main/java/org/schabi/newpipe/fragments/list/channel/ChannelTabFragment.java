@@ -16,6 +16,7 @@ import org.schabi.newpipe.databinding.PlaylistControlBinding;
 import org.schabi.newpipe.error.UserAction;
 import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.ListExtractor;
+import org.schabi.newpipe.extractor.Page;
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo;
 import org.schabi.newpipe.extractor.exceptions.ParsingException;
 import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler;
@@ -29,6 +30,7 @@ import org.schabi.newpipe.player.playqueue.PlayQueue;
 import org.schabi.newpipe.util.ChannelTabHelper;
 import org.schabi.newpipe.util.ExtractorHelper;
 import org.schabi.newpipe.util.PlayButtonHelper;
+import org.schabi.newpipe.util.YoutubeChannelVideoTitles;
 
 import java.util.List;
 import java.util.function.Supplier;
@@ -44,6 +46,8 @@ public class ChannelTabFragment extends BaseListInfoFragment<InfoItem, ChannelTa
     protected ListLinkHandler tabHandler;
     @State
     protected String channelName;
+    @State
+    protected boolean koreanTitlesAtLastLoad;
 
     private PlaylistControlBinding playlistControlBinding;
 
@@ -80,6 +84,16 @@ public class ChannelTabFragment extends BaseListInfoFragment<InfoItem, ChannelTa
     }
 
     @Override
+    public void onResume() {
+        super.onResume();
+        if (currentInfo != null && koreanTitlesAtLastLoad
+                != YoutubeChannelVideoTitles.usesKoreanTitles(serviceId, tabHandler)) {
+            // Rebuild rather than reusing visible rows from the previous content language.
+            startLoading(false);
+        }
+    }
+
+    @Override
     public void onDestroyView() {
         super.onDestroyView();
         playlistControlBinding = null;
@@ -97,12 +111,16 @@ public class ChannelTabFragment extends BaseListInfoFragment<InfoItem, ChannelTa
 
     @Override
     protected Single<ChannelTabInfo> loadResult(final boolean forceLoad) {
-        return ExtractorHelper.getChannelTab(serviceId, tabHandler, forceLoad);
+        koreanTitlesAtLastLoad = YoutubeChannelVideoTitles.usesKoreanTitles(serviceId, tabHandler);
+        return YoutubeChannelVideoTitles.applyToFirstPage(serviceId, tabHandler,
+                ExtractorHelper.getChannelTab(serviceId, tabHandler, forceLoad));
     }
 
     @Override
     protected Single<ListExtractor.InfoItemsPage<InfoItem>> loadMoreItemsLogic() {
-        return ExtractorHelper.getMoreChannelTabItems(serviceId, tabHandler, currentNextPage);
+        final Page page = currentNextPage;
+        return YoutubeChannelVideoTitles.applyToContinuation(serviceId, tabHandler, page,
+                ExtractorHelper.getMoreChannelTabItems(serviceId, tabHandler, page));
     }
 
     @Override

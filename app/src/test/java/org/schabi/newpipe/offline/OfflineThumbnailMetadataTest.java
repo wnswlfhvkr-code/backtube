@@ -38,7 +38,7 @@ public class OfflineThumbnailMetadataTest {
         reset();
         final Context context = mock(Context.class);
         when(context.getApplicationContext()).thenReturn(context);
-        when(context.getFilesDir()).thenReturn(temporary.getRoot());
+        OfflineTestStorage.attachTo(context, temporary.getRoot());
         library = OfflineLibrary.get(context);
         entry = library.store().create("Owned video", "https://example.invalid/video", 0,
                 "file:///generated/video", "video/webm");

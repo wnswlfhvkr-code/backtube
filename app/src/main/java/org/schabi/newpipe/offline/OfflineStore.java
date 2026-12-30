@@ -20,7 +20,8 @@ import java.util.UUID;
 
 /** Durable, local-only copies. The source file is never modified or deleted. */
 public final class OfflineStore {
-    public static final long DEFAULT_LIMIT = 500_000_000L;
+    static final long BYTES_PER_MB = 1_000_000L;
+    public static final long DEFAULT_LIMIT = 500 * BYTES_PER_MB;
     public static final String LOCAL_PREFIX = "backtube-offline:";
 
     public static boolean isLocalUrl(final String url) {
@@ -36,6 +37,12 @@ public final class OfflineStore {
         }
     }
 
+    static final class UnreadableShelfException extends IOException {
+        UnreadableShelfException() {
+            super("Invalid offline metadata");
+        }
+    }
+
     public static final class Entry {
         public final String id;
         public final String title;
@@ -45,13 +52,15 @@ public final class OfflineStore {
         public final String mime;
         public final State state;
         public final long bytes;
+        final boolean storageFull;
         /** Legacy metadata field; zero means retained until explicitly deleted. */
         public final long expiresAt;
 
         @SuppressWarnings("ParameterNumber")
         private Entry(final String id, final String title, final String origin,
                       final int serviceId, final String source, final String mime,
-                      final State state, final long bytes, final long expiresAt) {
+                      final State state, final long bytes, final long expiresAt,
+                      final boolean storageFull) {
             this.id = id;
             this.title = title;
             this.origin = origin;
@@ -61,10 +70,17 @@ public final class OfflineStore {
             this.state = state;
             this.bytes = bytes;
             this.expiresAt = expiresAt;
+            this.storageFull = state == State.FAILED && storageFull;
         }
 
         private Entry changed(final State next, final long length, final long expiry) {
-            return new Entry(id, title, origin, serviceId, source, mime, next, length, expiry);
+            return new Entry(id, title, origin, serviceId, source, mime, next, length, expiry,
+                    next == state && storageFull);
+        }
+
+        private Entry copyFailed(final boolean full) {
+            return new Entry(id, title, origin, serviceId, source, mime,
+                    state == State.INTERRUPTED ? State.INTERRUPTED : State.FAILED, 0, 0, full);
         }
 
         public String localUrl() {
@@ -73,10 +89,17 @@ public final class OfflineStore {
     }
 
     private final File directory;
-    private final long limit;
+    private long limit;
     private final Map<String, Entry> entries = new LinkedHashMap<>();
     private final Map<String, Integer> readers = new LinkedHashMap<>();
     private final Set<String> downloadClaims = new HashSet<>();
+    private final Set<String> activeCopies = new HashSet<>();
+    // Only ready saves are immutable. Recheck the size of every writer and retained file under
+    // the same lock as each write, without scanning the whole shelf for every 64 KiB block.
+    private final Set<File> variableFiles = new HashSet<>();
+    private long readyBytes;
+    private final Set<String> unreadableIds = new HashSet<>();
+    private final Map<String, Integer> unreadablePositions = new LinkedHashMap<>();
 
     public OfflineStore(final File directory, final long limit) throws IOException {
         this.directory = directory;
@@ -111,11 +134,19 @@ public final class OfflineStore {
                         properties.getProperty("mime", "application/octet-stream"),
                         State.valueOf(state),
                         Long.parseLong(properties.getProperty("bytes", "0")),
-                        Long.parseLong(properties.getProperty("expires", "0")));
+                        Long.parseLong(properties.getProperty("expires", "0")),
+                        Boolean.parseBoolean(properties.getProperty("storageFull", "false")));
                 entries.put(id, entry);
-            } catch (final IllegalArgumentException error) {
-                throw new IOException("Invalid offline metadata", error);
+            } catch (final IOException | IllegalArgumentException | SecurityException error) {
+                // An unreadable record must not hide other saves. Trust only the file name
+                // when protecting this item's bytes, never a damaged record's claimed ID.
+                final String name = metadata.getName();
+                unreadableIds.add(name.substring(0, name.length() - ".properties".length()));
             }
+        }
+        if (entries.isEmpty() && hasUnreadableSaves()) {
+            // A wholly unreadable shelf is not a new empty one. Leave every file untouched.
+            throw new UnreadableShelfException();
         }
         for (final Entry entry : new ArrayList<>(entries.values())) {
             if (entry.state == State.EXPIRED) {
@@ -132,17 +163,41 @@ public final class OfflineStore {
                 save(entry.changed(entry.state, entry.bytes, 0));
             }
         }
-        // Crash between rename and metadata commit, or deletion and unlink, leaves only orphans.
-        for (final File candidate : files) {
-            final String name = candidate.getName();
-            if (name.endsWith(".new") || name.endsWith(".part")
-                    || (name.endsWith(".media")
-                    && !entries.containsKey(name.substring(0, name.length() - 6)))) {
-                removeFile(candidate);
+        // Only a fully read index can tell us which files were left over after a crash.
+        if (!hasUnreadableSaves()) {
+            for (final File candidate : files) {
+                final String name = candidate.getName();
+                if (name.endsWith(".new") || name.endsWith(".part")
+                        || (name.endsWith(".media")
+                        && !entries.containsKey(name.substring(0, name.length() - 6)))) {
+                    removeFile(candidate);
+                }
             }
         }
         restoreOrder();
         refresh();
+    }
+
+    boolean hasUnreadableSaves() {
+        return !unreadableIds.isEmpty();
+    }
+
+    synchronized void setLimitBytes(final long bytes) {
+        if (bytes <= 0) {
+            throw new IllegalArgumentException("Offline storage limit must be positive");
+        }
+        limit = bytes;
+        variableFiles.clear();
+    }
+
+    synchronized long limitBytes() {
+        return limit;
+    }
+
+    synchronized void checkImportSize(final long bytes) throws StorageFullException {
+        if (bytes > 0 && bytes > limit - usedBytes()) {
+            throw new StorageFullException();
+        }
     }
 
     public synchronized Entry beginDownload(final String title, final String origin,
@@ -174,7 +229,7 @@ public final class OfflineStore {
             throw new StorageFullException();
         }
         final Entry entry = new Entry(UUID.randomUUID().toString(), title, origin, serviceId,
-                "giga", mime, State.DOWNLOADING, 0, 0);
+                "giga", mime, State.DOWNLOADING, 0, 0, false);
         if (!file(entry).createNewFile()) {
             throw new IOException("Cannot create offline download");
         }
@@ -197,18 +252,59 @@ public final class OfflineStore {
         downloadClaims.remove(id);
     }
 
+    // A pending mission can outlive its shelf entry. Validate its identity and path under
+    // the same lock as the operation, before any file API can create or remove media.
+    synchronized File downloadFile(final String id, final File destination,
+                                   final boolean writing) throws IOException {
+        final Entry entry = require(id);
+        final File owned = file(entry);
+        if (!"giga".equals(entry.source) || writing && entry.state != State.DOWNLOADING
+                || !owned.getCanonicalFile().equals(destination.getCanonicalFile())) {
+            throw new IOException("Offline download no longer owns this file");
+        }
+        return owned;
+    }
+
+    public synchronized void restoreDownloadFile(final String id, final File destination)
+            throws IOException {
+        final File owned = downloadFile(id, destination, true);
+        if (!owned.isFile() && !owned.createNewFile()) {
+            throw new IOException("Cannot recover offline download");
+        }
+    }
+
+    public synchronized void discardIncompleteFile(final String id, final File destination)
+            throws IOException {
+        removeFile(downloadFile(id, destination, true));
+    }
+
+    public synchronized void deleteDownload(final String id, final File destination)
+            throws IOException {
+        if (entries.containsKey(id)) {
+            downloadFile(id, destination, false);
+            delete(id);
+        }
+    }
+
+    public synchronized void finishDownload(final String id, final File destination)
+            throws IOException {
+        downloadFile(id, destination, false);
+        finishDownload(id);
+    }
+
     // The library coordinates its queued/running copier before requesting this handoff.
     public synchronized Entry handoffDownload(final String id, final String mime)
             throws IOException {
         final Entry entry = require(id);
-        if (entry.state != State.FAILED && entry.state != State.INTERRUPTED) {
+        if (activeCopies.contains(id)
+                || entry.state != State.FAILED && entry.state != State.INTERRUPTED) {
             return entry;
         }
         if (!file(entry).exists() && !file(entry).createNewFile()) {
             throw new IOException("Cannot reopen offline download");
         }
         final Entry download = new Entry(entry.id, entry.title, entry.origin, entry.serviceId,
-                "giga", mime, State.DOWNLOADING, file(entry).length(), 0);
+                "giga", mime, State.DOWNLOADING, file(entry).length(), 0, false);
         save(download);
         return download;
     }
@@ -219,9 +315,13 @@ public final class OfflineStore {
         if (entry.state != State.DOWNLOADING) {
             throw new IOException("Offline download removed or complete");
         }
-        final long growth = Math.max(0, targetLength - file(entry).length());
-        if (growth > limit - usedBytes()
-                || directory.getUsableSpace() < growth + 1048576L) {
+        final File target = file(entry);
+        if (targetLength < 0 || !target.isFile()) {
+            throw new IOException("Invalid offline download destination");
+        }
+        final long growth = Math.max(0, targetLength - target.length());
+        if (growth > limit - bytesDuringWrite(target)
+                || growth > directory.getUsableSpace() - 1048576L) {
             throw new StorageFullException();
         }
     }
@@ -232,8 +332,11 @@ public final class OfflineStore {
         if (entry.state == State.READY) {
             return;
         }
-        if (entry.state != State.DOWNLOADING || size <= 0 || usedBytes() > limit) {
-            throw new IOException("Incomplete or oversized download");
+        if (entry.state != State.DOWNLOADING || size <= 0) {
+            throw new IOException("Incomplete download");
+        }
+        if (usedBytes() > limit) {
+            throw new StorageFullException();
         }
         save(entry.changed(State.READY, size, 0));
         downloadClaims.remove(id);
@@ -245,7 +348,8 @@ public final class OfflineStore {
         if (existing != null) {
             if (existing.state == State.FAILED || existing.state == State.INTERRUPTED) {
                 final Entry retry = new Entry(existing.id, existing.title, existing.origin,
-                        existing.serviceId, source, mime, existing.state, existing.bytes, 0);
+                        existing.serviceId, source, mime, existing.state, existing.bytes, 0,
+                        existing.storageFull);
                 save(retry);
                 return retry;
             }
@@ -253,7 +357,7 @@ public final class OfflineStore {
         }
         requireCapacity();
         final Entry entry = new Entry(UUID.randomUUID().toString(), title, origin, serviceId,
-                source, mime, State.IMPORTING, 0, 0);
+                source, mime, State.IMPORTING, 0, 0, false);
         save(entry);
         return entry;
     }
@@ -264,15 +368,39 @@ public final class OfflineStore {
      * @param input source bytes; closed on completion or failure
      */
     public void copy(final String id, final InputStream input) throws IOException {
-        synchronized (this) {
-            final Entry entry = require(id);
-            if (entry.state != State.IMPORTING) {
-                throw new IOException("Copy cancelled or not prepared");
+        boolean owner = false;
+        try {
+            try (InputStream source = input) {
+                synchronized (this) {
+                    final Entry entry = require(id);
+                    if (entry.state != State.IMPORTING || !activeCopies.add(id)) {
+                        throw new IOException("Copy cancelled, already active or not prepared");
+                    }
+                    owner = true;
+                    removeFile(part(id));
+                    save(entry.changed(State.IMPORTING, 0, 0));
+                }
+                writeCopy(id, source);
             }
-            removeFile(part(id));
-            save(entry.changed(State.IMPORTING, 0, 0));
+            // A document provider can report a transfer error on close. Publish only afterwards.
+            finishCopy(id);
+        } catch (final IOException | SecurityException error) {
+            if (owner) {
+                discardCopy(id, error instanceof StorageFullException);
+            }
+            throw error;
+        } finally {
+            if (owner) {
+                synchronized (this) {
+                    activeCopies.remove(id);
+                }
+            }
         }
-        try (InputStream source = input; FileOutputStream output = new FileOutputStream(part(id))) {
+    }
+
+    private void writeCopy(final String id, final InputStream source) throws IOException {
+        final File target = part(id);
+        try (FileOutputStream output = new FileOutputStream(target)) {
             final byte[] buffer = new byte[64 * 1024];
             int count;
             while ((count = source.read(buffer)) != -1) {
@@ -281,7 +409,7 @@ public final class OfflineStore {
                     if (entry.state != State.IMPORTING || Thread.currentThread().isInterrupted()) {
                         throw new IOException("Copy cancelled");
                     }
-                    if (count > limit - usedBytes()
+                    if (count > limit - bytesDuringWrite(target)
                             || directory.getUsableSpace() < count + 1048576L) {
                         throw new StorageFullException();
                     }
@@ -290,33 +418,42 @@ public final class OfflineStore {
                 }
             }
             output.getFD().sync();
-            synchronized (this) {
-                final Entry entry = require(id);
-                if (entry.state != State.IMPORTING || entry.bytes == 0) {
-                    throw new IOException("Copy incomplete or empty");
-                }
-                if (!part(id).renameTo(file(entry))) {
-                    throw new IOException("Cannot finish offline copy");
-                }
-                save(entry.changed(State.READY, entry.bytes, 0));
-            }
-        } catch (final IOException error) {
-            synchronized (this) {
-                removeFile(part(id));
-                final Entry entry = entries.get(id);
-                if (entry != null) {
-                    removeFile(file(entry));
-                    save(entry.changed(entry.state == State.INTERRUPTED
-                            ? State.INTERRUPTED : State.FAILED, 0, 0));
-                }
-            }
-            throw error;
         }
+    }
+
+    private synchronized void finishCopy(final String id) throws IOException {
+        final Entry entry = require(id);
+        if (entry.state != State.IMPORTING || entry.bytes == 0
+                || Thread.currentThread().isInterrupted() || part(id).length() != entry.bytes) {
+            throw new IOException("Copy incomplete or empty");
+        }
+        if (usedBytes() > limit) {
+            throw new StorageFullException();
+        }
+        if (!part(id).renameTo(file(entry))) {
+            throw new IOException("Cannot finish offline copy");
+        }
+        save(entry.changed(State.READY, entry.bytes, 0));
+    }
+
+    private synchronized void discardCopy(final String id, final boolean full) throws IOException {
+        removeFile(part(id));
+        final Entry entry = entries.get(id);
+        if (entry != null && (entry.state == State.IMPORTING || entry.state == State.INTERRUPTED)) {
+            removeFile(file(entry));
+            save(entry.copyFailed(full));
+        }
+    }
+
+    synchronized boolean isCapacityFailure(final String id) {
+        final Entry entry = entries.get(id);
+        return entry != null && entry.storageFull;
     }
 
     public synchronized boolean prepareRetry(final String id) throws IOException {
         final Entry entry = require(id);
-        if (entry.state == State.READY || entry.state == State.DOWNLOADING
+        if (activeCopies.contains(id) || entry.state == State.READY
+                || entry.state == State.DOWNLOADING
                 || "giga".equals(entry.source)) {
             return false;
         }
@@ -367,17 +504,17 @@ public final class OfflineStore {
     }
 
     public synchronized Entry get(final String id) throws IOException {
-        refresh();
-        return entries.get(id);
+        final Entry entry = entries.get(id);
+        return entry == null ? null : refreshEntry(entry);
     }
 
     public synchronized Entry find(final int serviceId, final String url) throws IOException {
-        refresh();
         if (isLocalUrl(url)) {
-            final Entry entry = entries.get(url.substring(LOCAL_PREFIX.length()));
+            final Entry entry = get(url.substring(LOCAL_PREFIX.length()));
             return entry != null && entry.state == State.READY && entry.localUrl().equals(url)
                     ? entry : null;
         }
+        refresh();
         for (final Entry entry : entries.values()) {
             if (entry.state == State.READY && entry.serviceId == serviceId
                     && !entry.origin.isEmpty() && entry.origin.equals(url)) {
@@ -387,7 +524,48 @@ public final class OfflineStore {
         return null;
     }
 
+    // Menu visibility only needs the in-memory record. Playback still validates the file in find.
+    synchronized Entry savedEntry(final String localUrl) {
+        final Entry entry = entries.get(localUrl.substring(LOCAL_PREFIX.length()));
+        return entry != null && entry.state == State.READY && entry.localUrl().equals(localUrl)
+                ? entry : null;
+    }
+
+    private long bytesDuringWrite(final File target) throws IOException {
+        if (!variableFiles.contains(target)) {
+            variableFiles.clear();
+            readyBytes = 0;
+            final File[] files = directory.listFiles();
+            if (files == null) {
+                throw new IOException("Cannot read offline storage");
+            }
+            for (final File file : files) {
+                final String name = file.getName();
+                if (name.endsWith(".media")) {
+                    final Entry entry = entries.get(name.substring(0, name.length() - 6));
+                    if (entry != null && entry.state == State.READY) {
+                        readyBytes += file.length();
+                    } else {
+                        variableFiles.add(file);
+                    }
+                } else if (name.endsWith(".part")) {
+                    variableFiles.add(file);
+                }
+            }
+            if (!variableFiles.contains(target)) {
+                throw new IOException("Offline output unavailable");
+            }
+        }
+        long total = readyBytes;
+        for (final File file : variableFiles) {
+            total += file.length();
+        }
+        return total;
+    }
+
     public synchronized long usedBytes() {
+        // Reconcile against disk for every allocation, summary and final registration.
+        variableFiles.clear();
         long total = 0;
         final File[] files = directory.listFiles();
         if (files != null) {
@@ -436,6 +614,7 @@ public final class OfflineStore {
         persistOrder(order);
         removeFile(new File(directory, id + ".properties"));
         entries.remove(id);
+        variableFiles.clear();
         downloadClaims.remove(id);
         OfflineThumbnailFiles.remove(this, entry);
         removeFile(part(id));
@@ -537,20 +716,32 @@ public final class OfflineStore {
         return mime;
     }
 
-    private void refresh() throws IOException {
+    synchronized void refresh() throws IOException {
         for (final Entry entry : new ArrayList<>(entries.values())) {
-            if (entry.state == State.DOWNLOADING) {
-                entries.put(entry.id, entry.changed(State.DOWNLOADING, file(entry).length(), 0));
-                continue;
+            refreshEntry(entry);
+        }
+    }
+
+    // Queue transitions check each local ID. Refreshing every other save here would turn
+    // a single skip or popup switch into a quadratic number of filesystem checks.
+    private Entry refreshEntry(final Entry entry) throws IOException {
+        if (entry.state == State.DOWNLOADING) {
+            final long size = file(entry).length();
+            if (size != entry.bytes) {
+                final Entry updated = entry.changed(State.DOWNLOADING, size, 0);
+                entries.put(entry.id, updated);
+                return updated;
             }
-            if (entry.state != State.READY) {
-                continue;
-            }
-            if (entry.bytes <= 0 || !file(entry).isFile() || !file(entry).canRead()
-                    || file(entry).length() != entry.bytes) {
-                save(entry.changed(State.FAILED, entry.bytes, 0));
+        } else if (entry.state == State.READY) {
+            final File media = file(entry);
+            if (entry.bytes <= 0 || !media.isFile() || !media.canRead()
+                    || media.length() != entry.bytes) {
+                final Entry missing = entry.changed(State.FAILED, entry.bytes, 0);
+                save(missing);
+                return missing;
             }
         }
+        return entry;
     }
 
     private void requireCapacity() throws StorageFullException {
@@ -572,6 +763,7 @@ public final class OfflineStore {
     }
 
     private void save(final Entry entry) throws IOException {
+        variableFiles.clear();
         final Properties properties = new Properties();
         properties.setProperty("id", entry.id);
         properties.setProperty("title", entry.title);
@@ -580,6 +772,9 @@ public final class OfflineStore {
         properties.setProperty("source", entry.source);
         properties.setProperty("mime", entry.mime);
         properties.setProperty("state", entry.state.name());
+        if (entry.storageFull) {
+            properties.setProperty("storageFull", "true");
+        }
         properties.setProperty("bytes", Long.toString(entry.bytes));
         properties.setProperty("expires", Long.toString(entry.expiresAt));
         final File pending = new File(directory, entry.id + ".new");
@@ -616,6 +811,9 @@ public final class OfflineStore {
             for (final String id : saved.getProperty("ids", "").split(",")) {
                 if (entries.containsKey(id)) {
                     ordered.put(id, entries.get(id));
+                } else if (unreadableIds.contains(id)) {
+                    unreadablePositions.putIfAbsent(id,
+                            ordered.size() + unreadablePositions.size());
                 }
             }
         }
@@ -624,7 +822,7 @@ public final class OfflineStore {
         }
         final List<String> order = new ArrayList<>(ordered.keySet());
         if (!"1".equals(saved.getProperty("version"))
-                || !String.join(",", order).equals(saved.getProperty("ids"))) {
+                || !storedIds(order).equals(saved.getProperty("ids"))) {
             try {
                 persistOrder(order);
             } catch (final IOException ignored) {
@@ -643,10 +841,21 @@ public final class OfflineStore {
         entries.putAll(ordered);
     }
 
+    private String storedIds(final List<String> visible) {
+        if (unreadablePositions.isEmpty()) {
+            return String.join(",", visible);
+        }
+        // Reserve existing positions so reopening a repaired file does not send it to the end.
+        final List<String> stored = new ArrayList<>(visible);
+        unreadablePositions.forEach((id, position) ->
+                stored.add(Math.min(position, stored.size()), id));
+        return String.join(",", stored);
+    }
+
     private void persistOrder(final List<String> order) throws IOException {
         final Properties saved = new Properties();
         saved.setProperty("version", "1");
-        saved.setProperty("ids", String.join(",", order));
+        saved.setProperty("ids", storedIds(order));
         final File pending = new File(directory, "shelf-order.new");
         try (FileOutputStream output = new FileOutputStream(pending)) {
             saved.store(output, "backtube shelf order");

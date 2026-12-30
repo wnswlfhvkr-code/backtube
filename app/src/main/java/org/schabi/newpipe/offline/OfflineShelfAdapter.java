@@ -50,6 +50,10 @@ final class OfflineShelfAdapter extends RecyclerView.Adapter<OfflineShelfAdapter
         }
     }
 
+    List<OfflineStore.Entry> snapshot() {
+        return new ArrayList<>(order.items());
+    }
+
     void completeMove(final List<OfflineStore.Entry> entries) {
         final List<OfflineStore.Entry> previous = new ArrayList<>(order.items());
         order.completeMove(entries);
@@ -172,6 +176,8 @@ final class OfflineShelfAdapter extends RecyclerView.Adapter<OfflineShelfAdapter
         holder.thumbnail.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         holder.itemView.findViewById(R.id.itemDurationView).setVisibility(View.GONE);
         final RowDetails details = listener.details(entry);
+        holder.details.setSingleLine(false);
+        holder.details.setMaxLines(2);
         holder.details.setText(details.label);
         holder.progress.setVisibility(details.progress == -1 ? View.GONE : View.VISIBLE);
         holder.progress.setIndeterminate(details.progress == -2);
@@ -187,7 +193,7 @@ final class OfflineShelfAdapter extends RecyclerView.Adapter<OfflineShelfAdapter
         holder.menu.setVisibility(selectionMode ? View.GONE : View.VISIBLE);
         bindSelectionAccessibility(holder);
         holder.root.setSelected(current);
-        holder.root.setContentDescription(entry.title + " · " + details.label
+        holder.root.setContentDescription(entry.title + " · " + details.description
                 + (current ? " · " + holder.root.getContext()
                 .getString(R.string.offline_current_item) : ""));
         holder.root.setEnabled(interactionEnabled);
@@ -365,11 +371,17 @@ final class OfflineShelfAdapter extends RecyclerView.Adapter<OfflineShelfAdapter
 
     static final class RowDetails {
         final String label;
+        final String description;
         /** -1: hidden; -2: indeterminate; otherwise a percentage. */
         final int progress;
 
         RowDetails(final String label, final int progress) {
+            this(label, label, progress);
+        }
+
+        RowDetails(final String label, final String description, final int progress) {
             this.label = label;
+            this.description = description;
             this.progress = progress;
         }
     }

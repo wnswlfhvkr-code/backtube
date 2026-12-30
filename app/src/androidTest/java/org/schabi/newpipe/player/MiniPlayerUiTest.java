@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.schabi.newpipe.player.PlaybackTestUi.swipe;
 
 import android.app.Activity;
 import android.app.Instrumentation;
@@ -165,7 +166,9 @@ public class MiniPlayerUiTest {
                 new Intent(context, PlayQueueActivity.class)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         onMain(() -> activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
-        await(() -> active(PlayQueueActivity.class) != null
+        // Artwork can arrive while the play button is still replaced by the buffering spinner.
+        await(() -> player.getCurrentState() == Player.STATE_PAUSED
+                && active(PlayQueueActivity.class) != null
                 && active(PlayQueueActivity.class).getResources().getConfiguration().orientation
                 == Configuration.ORIENTATION_PORTRAIT
                 && currentRowLaidOut()
@@ -476,23 +479,6 @@ public class MiniPlayerUiTest {
             }
         }
         return false;
-    }
-
-    private static void swipe(final View view, final float dx, final float dy,
-                              final boolean cancel) {
-        final long start = SystemClock.uptimeMillis();
-        final float density = view.getResources().getDisplayMetrics().density;
-        final float x = view.getWidth() / 2f;
-        final float y = view.getHeight() / 2f;
-        for (int i = 0; i <= 8; i++) {
-            final int action = i == 0 ? MotionEvent.ACTION_DOWN : i == 8
-                    ? (cancel ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP)
-                    : MotionEvent.ACTION_MOVE;
-            final MotionEvent event = MotionEvent.obtain(start, start + i * 30L, action,
-                    x + dx * density * i / 8f, y + dy * density * i / 8f, 0);
-            view.dispatchTouchEvent(event);
-            event.recycle();
-        }
     }
 
     private static void twoFingerSwipe(final View view, final boolean cancel) {

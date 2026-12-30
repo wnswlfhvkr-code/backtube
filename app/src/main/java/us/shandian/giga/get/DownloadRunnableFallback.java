@@ -122,7 +122,8 @@ public class DownloadRunnableFallback extends Thread {
                 return;
             }
 
-            if (mRetryCount++ >= mMission.maxRetry) {
+            if (e instanceof org.schabi.newpipe.offline.OfflineStore.StorageFullException
+                    || mRetryCount++ >= mMission.maxRetry) {
                 mMission.notifyError(e);
                 return;
             }

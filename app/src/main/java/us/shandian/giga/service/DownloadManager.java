@@ -208,6 +208,10 @@ public class DownloadManager {
 
             // DON'T delete missions that are truly finished - let them be moved to finished list
             if (mis.isFinished() && setFinished(mis)) {
+                if (org.schabi.newpipe.offline.OfflineDownloads.isManaged(mis)) {
+                    org.schabi.newpipe.offline.OfflineSaveNotifications.clearFailure(ctx,
+                            org.schabi.newpipe.offline.OfflineDownloads.id(mis));
+                }
                 // Move to finished missions instead of deleting
                 //noinspection ResultOfMethodCallIgnored
                 sub.delete();
@@ -239,7 +243,7 @@ public class DownloadManager {
             if (mis.isPsRunning()) {
                 if (mis.psAlgorithm.worksOnSameFile) {
                     // Incomplete post-processing results in a corrupted download file
-                    if (exists && mis.storage.isDirect() && !mis.storage.delete())
+                    if (exists && mis.storage.isDirect() && !mis.storage.discardIncompleteFile())
                         Log.w(TAG, "Unable to delete incomplete download file: " + sub.getPath());
                 }
 
@@ -342,6 +346,12 @@ public class DownloadManager {
 
     public void resumeMission(DownloadMission mission) {
         if (org.schabi.newpipe.offline.OfflineDownloads.isManaged(mission)) {
+            if (mission.isFinished()) {
+                synchronized (this) {
+                    if (mMissionsPending.contains(mission)) mission.retryOfflineCommit();
+                }
+                return;
+            }
             if (!mission.running && hasLiveOfflineWorkers(mission)) {
                 awaitOfflineWorkers(mission);
                 return;
@@ -462,6 +472,11 @@ public class DownloadManager {
     }
 
     public void tryRecover(DownloadMission mission) {
+        if (org.schabi.newpipe.offline.OfflineDownloads.isManaged(mission)) {
+            // Never redirect a private save to the user's public downloads directory.
+            if (!mission.storage.isInvalid()) mission.storage.create();
+            return;
+        }
         StoredDirectoryHelper mainStorage = getMainStorage(mission.storage.getTag());
 
         if (!mission.storage.isInvalid() && mission.storage.create()) return;
@@ -603,8 +618,7 @@ public class DownloadManager {
                     mMissionsPending.remove(mission);
                     return true;
                 } catch (IOException error) {
-                    mission.errObject = error;
-                    mission.errCode = DownloadMission.ERROR_FILE_CREATION;
+                    mission.recordOfflineCommitFailure(error);
                 }
                 return false;
             }

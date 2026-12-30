@@ -31,6 +31,7 @@ import org.schabi.newpipe.local.holder.RemotePlaylistGridItemHolder;
 import org.schabi.newpipe.local.holder.RemotePlaylistItemHolder;
 import org.schabi.newpipe.util.FallbackViewHolder;
 import org.schabi.newpipe.util.Localization;
+import org.schabi.newpipe.offline.OfflineStreamList;
 import org.schabi.newpipe.util.OnClickGesture;
 
 import java.time.format.DateTimeFormatter;
@@ -140,6 +141,21 @@ public class LocalItemListAdapter extends RecyclerView.Adapter<RecyclerView.View
                         + " to " + footerNow);
             }
         }
+    }
+
+    /** A change on the shelf does not emit a new database result for history or playlists.
+     * @return true if any saved rows needed rebinding
+     */
+    public boolean refreshSavedRows() {
+        boolean refreshed = false;
+        final int offset = hasHeader() ? 1 : 0;
+        for (int index = 0; index < localItems.size(); index++) {
+            if (OfflineStreamList.isSavedRow(localItems.get(index))) {
+                notifyItemChanged(index + offset);
+                refreshed = true;
+            }
+        }
+        return refreshed;
     }
 
     public void removeItem(final LocalItem data) {

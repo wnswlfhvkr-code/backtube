@@ -796,8 +796,6 @@
     <string name="short_thousand">%sK</string>
     <string name="short_million">%sM</string>
     <string name="short_billion">%sB</string>
-    <string name="migration_info_7_8_title">已移除 YouTube 合併熱門</string>
-    <string name="migration_info_7_8_message">YouTube 自2025年7月21日起停止使用合併熱門頁面。NewPipe 用熱門直播取代預設熱門頁面。\n\n您也可以在「設定」→「內容」→「首頁內容」中選擇不同的熱門頁面。</string>
     <string name="trending_gaming">遊戲熱門</string>
     <string name="trending_podcasts">熱門 podcast</string>
     <string name="trending_movies">熱門電影與節目</string>

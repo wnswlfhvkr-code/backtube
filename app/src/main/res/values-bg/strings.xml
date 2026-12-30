@@ -811,8 +811,6 @@
     <string name="channel_tab_likes">Харесвания</string>
     <string name="migration_info_6_7_title">Страница SoundCloud Top 50 е премахната</string>
     <string name="migration_info_6_7_message">SoundCloud преустанови оригиналните класации Топ 50. Съответният раздел е премахнат от главната ви страница.</string>
-    <string name="migration_info_7_8_message">YouTube преустанови комбинираната страница с популярни от 21 юли 2025 г. NewPipe замени стандартната страница с популярни с популярни предавания на живо.\n\nМожете също да изберете различни популярни страници в „Настройки &gt; Съдържание &gt; Съдържание на главната страница“.</string>
-    <string name="migration_info_7_8_title">YouTube комбинирани популярни са премахнати</string>
     <string name="trending_gaming">Популярни игри</string>
     <string name="trending_podcasts">Популярни подкасти</string>
     <string name="trending_movies">Популярни филми и сериали</string>

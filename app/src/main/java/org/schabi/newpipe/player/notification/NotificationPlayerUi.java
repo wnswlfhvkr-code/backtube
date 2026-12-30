@@ -19,9 +19,9 @@ import org.schabi.newpipe.player.ui.PlayerUi;
 public final class NotificationPlayerUi extends PlayerUi {
     private final NotificationUtil notificationUtil;
 
-    public NotificationPlayerUi(@NonNull final Player player) {
+    public NotificationPlayerUi(@NonNull final Player player, final int notificationId) {
         super(player);
-        notificationUtil = new NotificationUtil(player);
+        notificationUtil = new NotificationUtil(player, notificationId);
     }
 
     @Override

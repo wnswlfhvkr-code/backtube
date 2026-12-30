@@ -42,6 +42,15 @@ public abstract class BaseStateFragment<I> extends BaseFragment implements ViewC
     protected ErrorInfo lastPanelError = null;
 
     @Override
+    protected void onRestoreInstanceState(@NonNull final Bundle savedInstanceState) {
+        super.onRestoreInstanceState(savedInstanceState);
+        // Older state adapters sometimes saved only the child fragment's fields.
+        if (wasLoading == null) {
+            wasLoading = new AtomicBoolean();
+        }
+    }
+
+    @Override
     public void onViewCreated(@NonNull final View rootView, final Bundle savedInstanceState) {
         super.onViewCreated(rootView, savedInstanceState);
         doInitialLoadLogic();

@@ -1,6 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
+    <!-- Keep the icons and first label lines aligned when an action wraps. -->
+    <style name="VideoDetailControl">
+        <item name="android:layout_gravity">top</item>
+        <item name="android:gravity">top|center_horizontal</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+        <item name="android:paddingTop">@dimen/detail_control_padding</item>
+        <item name="android:paddingBottom">@dimen/detail_control_padding</item>
+        <item name="android:textSize">@dimen/detail_control_text_size</item>
+    </style>
+
     <!-- Follows service's primary color -->
     <style name="ServiceColoredButton" parent="Widget.AppCompat.Button.Colored">
         <item name="colorButtonNormal">?attr/colorPrimary</item>

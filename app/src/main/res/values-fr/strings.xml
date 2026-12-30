@@ -843,8 +843,6 @@
     <string name="channel_tab_likes">J’aime</string>
     <string name="migration_info_6_7_title">Page SoundCloud Top 50 supprimée</string>
     <string name="migration_info_6_7_message">SoundCloud a abandonné le classement original du Top 50. L\'onglet correspondant a été supprimé de votre page d\'accueil.</string>
-    <string name="migration_info_7_8_title">Suppression des tendances combinées sur YouTube</string>
-    <string name="migration_info_7_8_message">YouTube a supprimé la page des tendances combinées depuis le 21 juillet 2025. NewPipe a remplacé la page des tendances par défaut par les diffusions en direct les plus populaires.\n\nVous pouvez également sélectionner différentes pages de tendances dans « Paramètres &gt; Contenu &gt; Contenu de la page principale ».</string>
     <string name="trending_gaming">Tendances jeu vidéo</string>
     <string name="trending_podcasts">Tendances podcasts</string>
     <string name="trending_movies">Tendances films et séries</string>

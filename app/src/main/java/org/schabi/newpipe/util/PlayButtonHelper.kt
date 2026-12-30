@@ -15,6 +15,8 @@ import org.schabi.newpipe.R
 import org.schabi.newpipe.databinding.PlaylistControlBinding
 import org.schabi.newpipe.fragments.list.playlist.PlaylistControlViewHolder
 import org.schabi.newpipe.player.PlayerType
+import org.schabi.newpipe.player.playqueue.OfflinePlayQueue
+import org.schabi.newpipe.player.playqueue.PlayQueue
 
 /**
  * Utility class for play buttons and their respective click listeners.
@@ -36,31 +38,46 @@ object PlayButtonHelper {
         playlistControlBinding: PlaylistControlBinding,
         fragment: PlaylistControlViewHolder
     ) {
+        fun withQueue(action: (PlayQueue) -> Unit) {
+            val queue = fragment.getPlayQueue()
+            if (queue is OfflinePlayQueue && queue.isEmpty) {
+                Toast.makeText(activity, R.string.offline_no_playable, Toast.LENGTH_SHORT).show()
+                return
+            }
+            action(queue)
+        }
+
         // click listener
         playlistControlBinding.playlistCtrlPlayAllButton.setOnClickListener {
-            NavigationHelper.playOnMainPlayer(activity, fragment.getPlayQueue())
-            showHoldToAppendToastIfNeeded(activity)
+            withQueue { queue ->
+                NavigationHelper.playOnMainPlayer(activity, queue)
+                showHoldToAppendToastIfNeeded(activity)
+            }
         }
         playlistControlBinding.playlistCtrlPlayPopupButton.setOnClickListener {
-            NavigationHelper.playOnPopupPlayer(activity, fragment.getPlayQueue(), false)
-            showHoldToAppendToastIfNeeded(activity)
+            withQueue { queue ->
+                NavigationHelper.playOnPopupPlayer(activity, queue, false)
+                showHoldToAppendToastIfNeeded(activity)
+            }
         }
         playlistControlBinding.playlistCtrlPlayBgButton.setOnClickListener {
-            NavigationHelper.playOnBackgroundPlayer(activity, fragment.getPlayQueue(), false)
-            showHoldToAppendToastIfNeeded(activity)
+            withQueue { queue ->
+                NavigationHelper.playOnBackgroundPlayer(activity, queue, false)
+                showHoldToAppendToastIfNeeded(activity)
+            }
         }
 
         // long click listener
         playlistControlBinding.playlistCtrlPlayAllButton.setOnLongClickListener {
-            NavigationHelper.enqueueOnPlayer(activity, fragment.getPlayQueue(), PlayerType.MAIN)
+            withQueue { queue -> NavigationHelper.enqueueOnPlayer(activity, queue, PlayerType.MAIN) }
             true
         }
         playlistControlBinding.playlistCtrlPlayPopupButton.setOnLongClickListener {
-            NavigationHelper.enqueueOnPlayer(activity, fragment.getPlayQueue(), PlayerType.POPUP)
+            withQueue { queue -> NavigationHelper.enqueueOnPlayer(activity, queue, PlayerType.POPUP) }
             true
         }
         playlistControlBinding.playlistCtrlPlayBgButton.setOnLongClickListener {
-            NavigationHelper.enqueueOnPlayer(activity, fragment.getPlayQueue(), PlayerType.AUDIO)
+            withQueue { queue -> NavigationHelper.enqueueOnPlayer(activity, queue, PlayerType.AUDIO) }
             true
         }
     }

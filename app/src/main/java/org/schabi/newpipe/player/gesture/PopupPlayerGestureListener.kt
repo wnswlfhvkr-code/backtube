@@ -8,7 +8,6 @@ import androidx.core.view.isVisible
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
-import kotlin.math.min
 import org.schabi.newpipe.MainActivity
 import org.schabi.newpipe.ktx.AnimationType
 import org.schabi.newpipe.ktx.animate
@@ -33,7 +32,10 @@ class PopupPlayerGestureListener(
 
     override fun onTouch(v: View, event: MotionEvent): Boolean {
         super.onTouch(v, event)
-        if (event.pointerCount == 2 && !isMoving && !isResizing) {
+        val action = event.actionMasked
+        if (action == MotionEvent.ACTION_POINTER_DOWN &&
+            event.pointerCount == 2 && !isMoving && !isResizing
+        ) {
             if (DEBUG) {
                 Log.d(TAG, "onTouch() 2 finger pointer detected, enabling resizing.")
             }
@@ -52,7 +54,7 @@ class PopupPlayerGestureListener(
 
             isResizing = true
         }
-        if (event.action == MotionEvent.ACTION_MOVE && !isMoving && isResizing) {
+        if (action == MotionEvent.ACTION_MOVE && !isMoving && isResizing) {
             if (DEBUG) {
                 Log.d(
                     TAG,
@@ -62,13 +64,10 @@ class PopupPlayerGestureListener(
             }
             return handleMultiDrag(event)
         }
-        if (event.action == MotionEvent.ACTION_UP) {
-            if (DEBUG) {
-                Log.d(
-                    TAG,
-                    "onTouch() ACTION_UP > v = [$v], e1.getRaw =" +
-                        " [${event.rawX}, ${event.rawY}]"
-                )
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            val released = action == MotionEvent.ACTION_UP
+            if (released && !isMoving && !isResizing) {
+                v.performClick()
             }
             if (isMoving) {
                 isMoving = false
@@ -76,28 +75,20 @@ class PopupPlayerGestureListener(
             }
             if (isResizing) {
                 isResizing = false
-
-                initPointerDistance = (-1).toDouble()
-                initFirstPointerX = (-1).toFloat()
-                initFirstPointerY = (-1).toFloat()
-                initSecPointerX = (-1).toFloat()
-                initSecPointerY = (-1).toFloat()
-
-                onPopupResizingEnd()
-                player.changeState(player.currentState)
+                initPointerDistance = -1.0
+                playerUi.refreshPlaybackState()
             }
-            if (!playerUi.isPopupClosing) {
+            if (released && !playerUi.isPopupClosing) {
                 playerUi.savePopupPositionAndSizeToPrefs()
             }
         }
 
-        v.performClick()
         return true
     }
 
     override fun onScrollEnd(event: MotionEvent) {
         super.onScrollEnd(event)
-        if (playerUi.isInsideClosingRadius(event)) {
+        if (event.actionMasked == MotionEvent.ACTION_UP && playerUi.isInsideClosingRadius(event)) {
             playerUi.closePopup()
         } else if (!playerUi.isPopupClosing) {
             playerUi.closeOverlayBinding.closeButton.animate(false, 200)
@@ -132,15 +123,15 @@ class PopupPlayerGestureListener(
             event.getY(0) - event.getY(1).toDouble()
         )
 
-        val popupWidth = playerUi.popupLayoutParams.width.toDouble()
-        // change co-ordinates of popup so the center stays at the same position
-        val newWidth = popupWidth * currentPointerDistance / initPointerDistance
+        val previousDistance = initPointerDistance
         initPointerDistance = currentPointerDistance
-        playerUi.popupLayoutParams.x += ((popupWidth - newWidth) / 2.0).toInt()
+        if (previousDistance <= 0.0 || currentPointerDistance <= 0.0) {
+            return false
+        }
 
-        playerUi.checkPopupPositionBounds()
+        val newWidth = playerUi.popupLayoutParams.width * currentPointerDistance / previousDistance
         playerUi.updateScreenSize()
-        playerUi.changePopupSize(min(playerUi.screenWidth.toDouble(), newWidth).toInt())
+        playerUi.changePopupSize(newWidth.toInt())
         return true
     }
 
@@ -154,15 +145,8 @@ class PopupPlayerGestureListener(
         binding.currentDisplaySeek.animate(false, 0, AnimationType.ALPHA, 0)
     }
 
-    private fun onPopupResizingEnd() {
-        if (DEBUG) {
-            Log.d(TAG, "onPopupResizingEnd called")
-        }
-    }
-
     override fun onLongPress(e: MotionEvent) {
         playerUi.updateScreenSize()
-        playerUi.checkPopupPositionBounds()
         playerUi.changePopupSize(playerUi.screenWidth)
     }
 
