@@ -20,6 +20,9 @@ import kotlinx.coroutines.runInterruptible
 import org.schabi.newpipe.BuildConfig
 import org.schabi.newpipe.R
 
+// File.createTempFile may use a negative random number on Android 6.
+internal fun isUpdateCacheName(name: String): Boolean = name.matches(Regex("""backtube--?[0-9]+\.apk"""))
+
 internal sealed interface UpdateState {
     data class Idle(
         @StringRes val message: Int? = null,
@@ -45,7 +48,7 @@ internal class UpdateViewModel(
     init {
         // Some devices restart the process while the user grants the install permission.
         val cached = saved.get<String>(CACHED_APK)
-        if (cached != null && cached.matches(Regex("""backtube-\d+\.apk"""))) {
+        if (cached != null && isUpdateCacheName(cached)) {
             val file = File(directory, cached)
             start(R.string.update_verifying, R.string.update_read_failed) {
                 UpdateState.Ready(file, UpdateInstaller.verify(app, file))

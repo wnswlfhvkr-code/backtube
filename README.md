@@ -1,15 +1,19 @@
-# backtube work 1054
+# backtube work 1055
 
-[GitHub 공개 릴리스](https://github.com/wnswlfhvkr-code/backtube/releases)에서 `backtube-1054-update-test.apk`가 첨부된 버전을 확인하세요. 소스 태그만 올라와 있으면 앱에서 해당 버전을 받을 수 없습니다.
+[1055 work 릴리스](https://github.com/wnswlfhvkr-code/backtube/releases/tag/v0.29.1-backtube.1055) · [서명 APK 다운로드](https://github.com/wnswlfhvkr-code/backtube/releases/download/v0.29.1-backtube.1055/backtube-1055-update-test.apk)
 
-Android 6 이상에서 실행하는 NewPipe 0.29.1 기반 시험판입니다. 앱 이름은 **backtube work**, 패키지는 `org.schabi.newpipe.continuous.work`입니다. 개인용 backtube와 별도로 설치되고 보관함과 설정도 분리됩니다.
+Android 6 이상에서 실행하는 NewPipe 0.29.1 기반 시험판입니다. 앱 이름은 **backtube work**, 패키지는 `org.schabi.newpipe.continuous.work`입니다.
 
-## 기존 앱 업데이트
+## 이번 업데이트
 
-- **backtube work 1049–1053**에서 **설정 → 업데이트 → 새 버전 확인**을 누릅니다. 1054가 공개되면 **빌드 1054 다운로드 → 빌드 1054 설치**를 선택하고 Android에서 승인합니다. 직접 전달받은 시험판은 **APK 파일로 업데이트**에서 열 수 있습니다. 업데이트 메뉴가 없는 버전은 받은 APK를 휴대폰에서 직접 여세요.
-- **개인용 1044**는 기존 개인용 앱을 유지하세요. 이 시험판을 설치하면 앱이 하나 더 생깁니다. 백업하지 않은 오프라인 자료를 잃지 않도록 기존 앱을 지우거나 데이터를 초기화하지 마세요.
-- Android 8 이상에서 설치 권한이 필요하면 해당 앱에 한해 허용한 다음 설치 화면으로 돌아옵니다. 파일 또는 서명이 맞지 않는다는 안내가 뜨면 중지하고 앱 종류를 확인하세요.
-- 1054에서는 **설정 → 업데이트 → GitHub에서 새 버전 확인**을 누릅니다. 앱은 같은 패키지의 새 빌드만 제안하고 파일 크기, SHA-256, 패키지명, 서명 인증서와 버전 코드를 확인합니다. APK 파일을 직접 고르는 방법도 지원합니다. 새 버전 알림은 설정에서 켤 수 있습니다.
+Android 6에서 설치 권한을 허용하는 동안 앱이 종료되면, 기기가 만든 임시 파일 이름에 따라 설치 버튼이 사라질 수 있었습니다. 1055부터는 음수가 포함된 임시 파일 이름도 인식합니다. 앱이 다시 열릴 때 저장된 파일의 패키지, 서명과 버전을 다시 확인한 뒤 설치 버튼을 표시합니다. 기기가 임시 파일을 삭제했다면 다시 내려받으세요.
+
+## 1055 설치하기
+
+- **work 1054**에서 **설정 → 업데이트 → GitHub에서 새 버전 확인 → 빌드 1055 다운로드 → 빌드 1055 설치**를 선택하고 Android에서 승인합니다. 1049~1053에서는 확인 메뉴가 **새 버전 확인**으로 표시됩니다.
+- **새 버전 알림**을 켜면 앱을 시작할 때 최소 6시간 간격으로 확인합니다. 다운로드와 설치는 사용자가 선택합니다.
+- 이미 받은 시험판은 **APK 파일로 업데이트**에서 고를 수 있습니다. 1048처럼 업데이트 메뉴가 없는 경우에는 [서명된 APK](https://github.com/wnswlfhvkr-code/backtube/releases/download/v0.29.1-backtube.1055/backtube-1055-update-test.apk)를 파일 관리자에서 여세요. 설치 권한 설정 후 버튼이 사라지면 다시 받거나 저장한 파일을 선택하세요.
+- **개인용 1044**와 work는 앱과 보관함이 분리됩니다. 기존 앱을 지우거나 데이터를 초기화하지 마세요. 이름이나 서명이 다르다는 안내가 뜨면 설치를 중단하고 앱 종류를 확인하세요.
 
 ## 홈과 재생
 
@@ -26,10 +30,10 @@ Android 6 이상에서 실행하는 NewPipe 0.29.1 기반 시험판입니다. �
 JDK 21과 Android SDK를 준비하고 `ANDROID_HOME`을 설정합니다. 앱 ID에 브랜치 이름이 사용되므로 아래 예시는 새 디렉터리에 `work` 브랜치를 만듭니다.
 
 ```sh
-git clone --branch v0.29.1-backtube.1054 --single-branch https://github.com/wnswlfhvkr-code/backtube.git backtube-1054
-cd backtube-1054
+git clone --branch v0.29.1-backtube.1055 --single-branch https://github.com/wnswlfhvkr-code/backtube.git backtube-1055
+cd backtube-1055
 git switch -c work
-./gradlew :app:testDebugUnitTest :shared:jvmTest :app:assembleContinuous -DversionCodeOverride=1054 -DskipFormatKtlint -PappFaultEndpoint=
+./gradlew :app:testDebugUnitTest :shared:jvmTest :app:assembleContinuous -DversionCodeOverride=1055 -DskipFormatKtlint -PappFaultEndpoint=
 ```
 
 산출물은 `app/build/outputs/apk/continuous/app-continuous.apk`입니다. 로컬 빌드는 빌드 환경의 Android 디버그 인증서로 서명되므로 기존 시험판과 서명이 다를 수 있습니다. 이 경우 기존 앱을 보존하고 별도 시험기에서 확인하세요.
